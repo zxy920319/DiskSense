@@ -24,3 +24,16 @@ build/
 *.zip
 node_modules/
 __pycache__/
+
+!/disksense/
+!/disksense/*.py
+!/disksense/*.json
+!/assets/
+!/assets/*.png
+!/assets/*.svg
+!/.github/
+!/.github/workflows/
+!/.github/workflows/*.yml
+!/LICENSE
+!/README.en.md
+!/pyproject.toml

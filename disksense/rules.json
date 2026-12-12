@@ -1,0 +1,252 @@
+[
+  {
+    "match": "/roaming/ramdisk",
+    "note": "先保留 · 检测到镜像目录。核对 RAM 盘挂载与启动配置，备份后再考虑迁移。",
+    "action": "protect",
+    "danger": "镜像可能在启动时挂载，删除会丢失盘内数据。",
+    "action_required": "检查挂载并备份",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/nvidia/dxcache",
+    "note": "可重建 · 先用 Windows 临时文件清理 DirectX 着色器缓存，再在 NVIDIA 控制面板设容量上限。首次运行可能卡顿。",
+    "action": "storage",
+    "danger": "清除后游戏需要重新编译着色器，可能短时卡顿。",
+    "action_required": "使用系统临时文件工具",
+    "confidence": "高",
+    "cost": "低",
+    "risk": "复核"
+  },
+  {
+    "match": "/workshop/content/431960",
+    "note": "按需退订 · 用 Wallpaper Engine 管理订阅，查看下级目录找最大作品。",
+    "action": "steam",
+    "danger": "严禁直接删除此目录。已订阅的动态壁纸可能全部失效，部分资源可能无法重新下载。",
+    "action_required": "通过 Steam 创意工坊管理订阅",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/documents/tencent files",
+    "note": "个人资料 · 在 QQ 内检查群图片、下载和聊天附件，备份需要保留的内容。",
+    "action": "apps",
+    "danger": "删除可能导致聊天图片和附件永久丢失。",
+    "action_required": "在 QQ 中先备份再管理",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/xwechat_files",
+    "note": "个人资料 · 使用微信存储管理，先保留聊天记录。",
+    "action": "apps",
+    "danger": "可能丢失本地聊天历史和附件。",
+    "action_required": "在微信中核对备份",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/.hermes/models",
+    "note": "模型 · 核对使用中的模型和下载来源，优先迁移。",
+    "action": "models",
+    "danger": "本地推理服务可能无法启动。",
+    "action_required": "检查加载器和替代模型",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/program files/unity",
+    "note": "软件本体 · 通过 Unity Hub 检查旧版本和不需要的平台模块。",
+    "action": "apps",
+    "danger": "既有工程可能需要指定 Unity 版本。",
+    "action_required": "在 Unity Hub 管理",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/uv/cache",
+    "note": "工具整理 · 关闭安装任务后用 uv cache prune，仅回收闲置项。",
+    "action": "uv",
+    "danger": "后续安装可能需要联网重建缓存。",
+    "action_required": "关闭相关程序后用 uv cache prune",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/pip/cache",
+    "note": "工具整理 · 确认不需离线包后可用 pip cache purge。",
+    "action": "pip",
+    "danger": "离线安装包可能丢失。",
+    "action_required": "确认联网后使用 pip cache purge",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/npm-cache/_cacache",
+    "note": "工具整理 · 用 npm cache verify 核验缓存。",
+    "action": "npm",
+    "danger": "直接删除可能损坏并行安装。",
+    "action_required": "用 npm cache verify 核验",
+    "confidence": "高",
+    "cost": "低",
+    "risk": "复核"
+  },
+  {
+    "match": "/local/temp",
+    "note": "选择性清理 · 用 Windows 存储设置复核临时文件，保留下载和正在使用的内容。",
+    "action": "review",
+    "danger": "临时目录可能包含正在写入的项目。",
+    "action_required": "只预览符合规则的文件",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/default/service worker/cachestorage",
+    "note": "站点数据 · 按网站核对离线内容，通过浏览器设置管理。",
+    "action": "apps",
+    "danger": "站点离线文件可能丢失。",
+    "action_required": "在浏览器按站点处理",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/google/chrome/user data/optguideondevicemodel",
+    "note": "浏览器模型 · 由 Chrome 管理，直接移除可能重新下载。",
+    "action": "apps",
+    "danger": "浏览器可能重新下载本地推理组件。",
+    "action_required": "检查 Chrome 组件设置",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/nvidia app/updateframework/ota-artifacts",
+    "note": "驱动更新包 · 确认更新已结束，保留必要的回退包。",
+    "action": "apps",
+    "danger": "直接删除可能中断驱动安装或回滚。",
+    "action_required": "先检查驱动状态",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/comfyui-cache/download-cache",
+    "note": "安装缓存 · 确认安装完成且可以重新下载后再处理。",
+    "action": "models",
+    "danger": "重建环境可能需要重新下载组件。",
+    "action_required": "检查 ComfyUI 安装状态",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/yarn/cache",
+    "note": "依赖缓存 · 先核实 Yarn 版本和离线需求。",
+    "action": "migration",
+    "danger": "离线依赖可能丢失。",
+    "action_required": "先检查 Yarn 配置，不直接移动",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/.codex/worktrees",
+    "note": "项目 · 核对远端提交、未跟踪和忽略文件以及运行任务。不要批量删除。",
+    "action": "git",
+    "danger": "可能丢失未提交、未跟踪、忽略文件和本地提交。",
+    "action_required": "核验远端及本地状态",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/$recycle.bin",
+    "note": "回收站 · 先确认无须恢复。",
+    "action": "recycle",
+    "danger": "清空后无法再从回收站还原。",
+    "action_required": "逐项复核",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/steamapps/common",
+    "note": "使用 Steam 管理安装内容。",
+    "action": "apps",
+    "danger": "游戏和本地存档可能不可用。",
+    "action_required": "在 Steam 库管理",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/docker",
+    "note": "先查看容器和卷的引用。",
+    "action": "apps",
+    "danger": "容器卷可能包含唯一的数据库。",
+    "action_required": "在 Docker 中检查引用",
+    "confidence": "中",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/huggingface",
+    "note": "使用仓库工具检查共享对象。",
+    "action": "models",
+    "danger": "多个快照可能共享同一份权重。",
+    "action_required": "按仓库复核",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/diffusion_models",
+    "note": "先验证工作流依赖和恢复来源。",
+    "action": "models",
+    "danger": "引用这个模型的工作流将失效。",
+    "action_required": "检查工作流并测试替代模型",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/node_modules",
+    "note": "先核对锁文件及构建脚本。",
+    "action": "migration",
+    "danger": "手工删除可能导致本地开发环境停止运行。",
+    "action_required": "使用干净工作树验证依赖",
+    "confidence": "高",
+    "cost": "中",
+    "risk": "复核"
+  },
+  {
+    "match": "/google/chrome/user data",
+    "note": "使用 Chrome 清理选定站点的数据。",
+    "action": "apps",
+    "danger": "整个配置可能包含登录状态和未同步的用户数据。",
+    "action_required": "在浏览器内按站点清理",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  },
+  {
+    "match": "/comfyui/models",
+    "note": "先验证工作流依赖和恢复来源。",
+    "action": "models",
+    "danger": "引用这个模型的工作流将失效。",
+    "action_required": "检查工作流并测试替代模型",
+    "confidence": "高",
+    "cost": "高",
+    "risk": "保护"
+  }
+]

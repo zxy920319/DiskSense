@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "disksense"
+version = "0.0.5"
+description = "Windows disk usage, worktree and AI model review"
+requires-python = ">=3.12"
+license = "MIT"
+readme = "README.en.md"
+dependencies = ["psutil==7.2.2","pystray==0.19.5","Pillow==13.0.0"]
+
+[tool.setuptools]
+packages = ["disksense"]
+py-modules = ["start"]
+
+[tool.setuptools.package-data]
+disksense = ["*.json"]
+
+[project.gui-scripts]
+disksense = "start:main"
+
+[tool.ruff]
+line-length = 108
