@@ -1,0 +1,4 @@
+{
+ "flux1-dev.safetensors":{"alternative":"FLUX.2 [klein] 4B","note":"试跑原提示词，分别验证 LoRA 和 ControlNet。","source":"https://huggingface.co/black-forest-labs/FLUX.2-klein-4B"},
+ "wan2.1_t2v_14b_fp8_scaled.safetensors":{"alternative":"Wan2.2 T2V-A14B","note":"文生视频。I2V 权重不能直接替换。","source":"https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B"}
+}

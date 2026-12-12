@@ -1,0 +1,31 @@
+import os,sys,ctypes
+from pathlib import Path
+if not getattr(sys,'frozen',False):
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+import hub
+def main():
+    test='--self-test' in sys.argv
+    if not test:
+        api=ctypes.WinDLL('kernel32',use_last_error=True)
+        api.CreateMutexW.restype=ctypes.c_void_p
+        mutex=api.CreateMutexW(None,False,'Local\\DiskSenseV4')
+        if ctypes.get_last_error()==183:
+            ctypes.windll.user32.MessageBoxW(None,'DiskSense已运行，请检查系统托盘。','DiskSense',64);return
+    root=hub.tk.Tk();root.withdraw()
+    ui=hub.DiskSense(root,testing=test)
+    if test:
+        failed=[]
+        root.report_callback_exception=lambda t,v,b:failed.append(str(v))
+        for page in [*ui.primary,*hub.TOOLS]:
+            ui.show(page);root.update()
+        if failed:raise RuntimeError(str(failed))
+        if not hub.pj.PNPM.exists():raise RuntimeError('missing pnpm')
+        if hub.pj.NODE.is_file():
+            assert hub.pj.run([hub.pj.NODE,hub.pj.PNPM,'--version']).startswith('10.')
+        hub.models.rules()
+        root.destroy()
+        return
+    if '--tray' in sys.argv:ui.minimize()
+    else:root.deiconify()
+    root.mainloop()
+if __name__=='__main__':main()
