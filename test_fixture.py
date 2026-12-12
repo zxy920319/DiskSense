@@ -24,8 +24,10 @@ def reject(f):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="disksense-fixture-") as name:
-        root = Path(name)
+    with tempfile.TemporaryDirectory(
+        prefix="disksense-fixture-", dir=Path.cwd() if os.getenv("GITHUB_ACTIONS") == "true" else None
+    ) as name:
+        root = Path(name).resolve(strict=True)
         o.ROOT = root / "data"
         o.H = root / "profile"
         o.D = root / "other"
