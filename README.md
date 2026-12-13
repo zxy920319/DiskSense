@@ -1,6 +1,6 @@
-![DiskSense](assets/logo.png)
+<img src="assets/witchup-vault.svg" alt="Witchup Vault" height="76">
 
-# DiskSense v0.0.5
+# Witchup Vault · DiskSense v0.0.5
 
 [English](README.en.md) · [MIT](LICENSE)
 
