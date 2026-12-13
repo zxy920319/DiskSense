@@ -20,7 +20,7 @@ from .theme import BG, INK, MUTED, TEAL
 class Desktop(Actions, ReportViews):
     def __init__(self, w):
         self.w = w
-        w.title("DiskSense v0.0.5 · Windows 磁盘管理")
+        w.title("Witchup Vault v0.0.6 · Windows 磁盘管理")
         w.geometry("1200x790")
         w.minsize(910, 640)
         w.configure(bg=BG)
@@ -53,14 +53,17 @@ class Desktop(Actions, ReportViews):
         self.nav = tk.Frame(w, bg=INK, width=164)
         self.nav.pack(side="left", fill="y")
         self.nav.pack_propagate(False)
+        from .widgets import brand
+        from PIL.ImageTk import PhotoImage
+
+        self.wordmark = PhotoImage(brand().resize((134, 56)))
+        tk.Label(self.nav, image=self.wordmark, bg="white", pady=0).pack(fill="x")
         tk.Label(
-            self.nav, text="DiskSense", bg=INK, fg="white", font=("Microsoft YaHei UI", 18, "bold")
-        ).pack(anchor="w", padx=17, pady=(26, 2))
-        tk.Label(
-            self.nav, text="WINDOWS   /   0.0.5", bg=INK, fg="#8bdccc", font=("Segoe UI", 9, "bold")
-        ).pack(anchor="w", padx=20, pady=(0, 22))
+            self.nav, text="WINDOWS   /   0.0.6", bg=INK, fg="#8bdccc", font=("Segoe UI", 9, "bold")
+        ).pack(anchor="w", padx=20, pady=(5, 12))
         for label in (
             "空间总览",
+            "AI 环境",
             "目录与小文件",
             "文件复核",
             "增长与趋势",
@@ -106,7 +109,7 @@ class Desktop(Actions, ReportViews):
         self.top.pack(fill="x")
         self.title = ttk.Label(self.top, font=("Microsoft YaHei UI", 18, "bold"))
         self.title.pack(side="left")
-        self.go = ttk.Button(self.top, text="开始扫描", style="Go.TButton", command=self.start)
+        self.go = ttk.Button(self.top, text="扫描磁盘", style="Go.TButton", command=self.start)
         self.go.pack(side="right")
         ttk.Button(self.top, text="范围设置", command=lambda: self.show("扫描设置")).pack(
             side="right", padx=10
@@ -160,7 +163,7 @@ class Desktop(Actions, ReportViews):
             self.busy = False
             self.session_scan = False
             self.pbar.stop()
-            self.go.configure(state="normal", text="开始扫描")
+            self.go.configure(state="normal", text="扫描磁盘")
             if k == "err":
                 self.message.set(v[:90])
                 messagebox.showwarning("任务未完成", v[:850])
@@ -310,7 +313,7 @@ class Desktop(Actions, ReportViews):
 
     def table(self, fields, rows, actions=()):
         """Rows contain display, detail, path, item, optional numeric keys."""
-        risk = self.page in getattr(self, "primary", self.pagebuttons)
+        risk = self.page != "AI 环境" and self.page in getattr(self, "primary", self.pagebuttons)
         self.risk_bar(risk)
         bar = ttk.Frame(self.body)
         bar.pack(fill="x", pady=(0, 7))
@@ -321,7 +324,7 @@ class Desktop(Actions, ReportViews):
         count.pack(side="left", padx=8)
         for title, fn in actions:
             ttk.Button(bar, text=title, command=fn).pack(side="left", padx=3)
-        if not risk:
+        if not risk and self.page != "AI 环境":
             ttk.Button(bar, text="定位", command=self.locate).pack(side="left")
         area = ttk.Frame(self.body)
         area.pack(fill="both", expand=True)
@@ -364,7 +367,8 @@ class Desktop(Actions, ReportViews):
                 explain((self.describe(r) if risk else "") + (str(r[2]) + "\n" if r[2] else "") + r[1])
 
         tree.bind("<<TreeviewSelect>>", select)
-        tree.bind("<Double-1>", lambda e: self.guarded() if risk else self.locate())
+        if self.page != "AI 环境":
+            tree.bind("<Double-1>", lambda e: self.guarded() if risk else self.locate())
         state = [None, False]
         tree.tag_configure("alt", background="#f6fafb")
 
@@ -494,7 +498,7 @@ class Desktop(Actions, ReportViews):
             self.show(self.page)
 
     def toggle(self):
-        from disksense import ops
+        from witchup_vault import ops
 
         row = self.selected()
         if not row or self.busy:

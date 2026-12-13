@@ -73,7 +73,7 @@ def cache_cmd(kind):
 
 def plan(kind):
     cmd, path, action, names = cache_cmd(kind)
-    from disksense import ops
+    from witchup_vault import ops
 
     if ops.protected(path, recursive=True):
         raise ValueError("缓存目录受保护")
@@ -104,7 +104,7 @@ def apply(kind, approved):
     current = plan(kind)
     if current != approved:
         raise ValueError("缓存目标发生变化")
-    from disksense import ops
+    from witchup_vault import ops
 
     ops.audit("开始缓存工具", current[1], kind)
     result = invoke(current[0], 600)

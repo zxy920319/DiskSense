@@ -119,7 +119,7 @@ def assemble(scans, groups, models_raw, folders, scope, dupe_note, status=lambda
         a["public"] = public.get("stamp", 0)
         a["source_errors"] = public.get("errors", [])
         a.update(graph_count=count, missing=sorted(missing), parse_errors=bad)
-        values = {r["path"].removesuffix(Review.SUFFIX): r["size"] for r in a["items"]}
+        values = {Review.original(r["path"]): r["size"] for r in a["items"]}
         channel = "模型库"
         points, changes = history("models:" + json.dumps(sorted(a["roots"])), a["now"], values)
         data["history"][channel] = [[t, sum(v.values())] for t, v in reversed(points)]

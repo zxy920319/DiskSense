@@ -10,11 +10,20 @@ import time
 import zlib
 from pathlib import Path
 
-from disksense import CDrive
-from disksense.DiskCare import G, H, L, M, unsafe
+from witchup_vault import CDrive
+from witchup_vault.DiskCare import G, H, L, M, unsafe
 
 BASE = Path(__file__).resolve().parent.parent
-DATA = Path(sys.executable).parent / "DiskSense-data" if getattr(sys, "frozen", False) else BASE / "data"
+
+
+def data_dir(root):
+    current = root / "Witchup Vault-data"
+    legacy = root / "DiskSense-data"
+    return legacy if not current.exists() and legacy.is_dir() else current
+
+
+DATA = data_dir(Path(sys.executable).parent) if getattr(sys, "frozen", False) else BASE / "data"
+
 W = H / ".codex/worktrees"
 D = H / "Documents/Codex"
 from .advice import lookup

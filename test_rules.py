@@ -2,7 +2,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from pathlib import Path
 import tempfile
-from disksense import advice, ops, report, projects
+from witchup_vault import advice, ops, report, projects
 
 
 class Tests(TestCase):

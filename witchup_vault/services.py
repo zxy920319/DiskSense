@@ -15,9 +15,9 @@ from pathlib import Path
 
 import psutil
 
-from disksense import controls, projects
-from disksense import ops as o
-from disksense.engine import DATA, G, H, L, M, key, safe, size, sub
+from witchup_vault import controls, projects
+from witchup_vault import ops as o
+from witchup_vault.engine import DATA, G, H, L, M, key, safe, size, sub
 
 DOCKER = Path("C:/Program Files/Docker/Docker/resources/bin/docker.exe")
 
@@ -65,7 +65,7 @@ def download(entry, fetch=None):
         raise ValueError("原目录不安全、格式不支持或已存在同名文件")
     if shutil.disk_usage(dst.parent).free < entry["bytes"] + 128 * M:
         raise ValueError("空间不足")
-    tmp = dst.with_name(uuid.uuid4().hex + ".disksense-download")
+    tmp = dst.with_name(uuid.uuid4().hex + ".witchup-vault-download")
     h = hashlib.sha256()
     length = 0
     if fetch is None:
@@ -370,11 +370,33 @@ def startup(enable):
                     str(Path(__file__).parent.parent / "start.py"),
                 ]
             )
-            winreg.SetValueEx(k, "DiskSense", 0, winreg.REG_SZ, subprocess.list2cmdline(cmd + ["--tray"]))
+            winreg.SetValueEx(
+                k, "Witchup Vault", 0, winreg.REG_SZ, subprocess.list2cmdline(cmd + ["--tray"])
+            )
         else:
             try:
-                winreg.DeleteValue(k, "DiskSense")
+                winreg.DeleteValue(k, "Witchup Vault")
             except FileNotFoundError:
                 pass
+        try:
+            old, _ = winreg.QueryValueEx(k, "DiskSense")
+            if (
+                isinstance(old, str)
+                and old.endswith(" --tray")
+                and (
+                    "disksense" in old.lower()
+                    or old
+                    == subprocess.list2cmdline(
+                        [
+                            str(Path(sys.executable).with_name("pythonw.exe")),
+                            str(Path(__file__).parent.parent / "start.py"),
+                            "--tray",
+                        ]
+                    )
+                )
+            ):
+                winreg.DeleteValue(k, "DiskSense")
+        except FileNotFoundError:
+            pass
     o.setting("startup", enable)
-    o.audit("登录启动", "DiskSense", enable)
+    o.audit("登录启动", "Witchup Vault", enable)

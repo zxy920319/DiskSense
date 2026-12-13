@@ -5,9 +5,9 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
-from disksense import ops as o
-from disksense import projects as pj
-from disksense import services as sv
+from witchup_vault import ops as o
+from witchup_vault import projects as pj
+from witchup_vault import services as sv
 
 
 def passed(label):
@@ -25,7 +25,7 @@ def reject(f):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(
-        prefix="disksense-fixture-", dir=Path.cwd() if os.getenv("GITHUB_ACTIONS") == "true" else None
+        prefix="witchup_vault-fixture-", dir=Path.cwd() if os.getenv("GITHUB_ACTIONS") == "true" else None
     ) as name:
         root = Path(name).resolve(strict=True)
         o.ROOT = root / "data"
@@ -47,7 +47,8 @@ if __name__ == "__main__":
         o.rule(tmp, "保护")
         reject(lambda: o.hold(t))
         o.rule(tmp, "移除")
-        uid = o.hold(t)
+        with patch.object(o, "VAULT", ".disksense-hold"):
+            uid = o.hold(t)
         assert not file.exists()
         reject(lambda: o.release(uid, True, True))
         file.write_bytes(b"conflict")
@@ -151,7 +152,7 @@ if __name__ == "__main__":
         pj.L = o.L
         pj.cache_copy(cache, dest)
         assert cache.is_junction() and (cache / "a.bin").read_bytes() == b"demo"
-        assert list(cache.parent.glob("cache.disksense-backup-*"))
+        assert list(cache.parent.glob("cache.witchup-vault-backup-*"))
         passed("cache junction and preserved backup")
         test = root / "demo"
         test.mkdir()

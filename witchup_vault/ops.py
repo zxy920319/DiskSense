@@ -11,11 +11,12 @@ import time
 import uuid
 from pathlib import Path
 
-from disksense import engine, locking
-from disksense.engine import D, H, L, W, key, safe, sub
+from witchup_vault import engine, locking
+from witchup_vault.engine import D, H, L, W, key, safe, sub
 
 ROOT = engine.DATA
-VAULT = ".disksense-hold"
+VAULT = ".witchup-vault-hold"
+HOLDS = (VAULT, ".disksense-hold")
 LOCK = threading.RLock()
 DAY = 86400
 
@@ -158,7 +159,7 @@ def sha(p):
 
 
 def category(p, rs, now, session=False):
-    if protected(p, rs) or VAULT in [v.lower() for v in p.parts]:
+    if protected(p, rs) or any(v.lower() in HOLDS for v in p.parts):
         return ""
     if sub(p, W) or sub(p, D):
         if not session:
@@ -190,7 +191,7 @@ def walk_files(p):
         dirs[:] = [
             v
             for v in dirs
-            if v.lower() not in (VAULT, ".git", "outputs", "inputs", "snapshots", "blobs")
+            if v.lower() not in (*HOLDS, ".git", "outputs", "inputs", "snapshots", "blobs")
             and safe(Path(d) / v)
         ]
         for f in files:
@@ -303,7 +304,11 @@ def release(uid, purge=False, expired=False):
         r = rows[0]
         dst = Path(r["path"])
         p = Path(r["location"])
-        if p != dst.parent / VAULT / (uid + ".hold") or len(uid) != 32 or not uid.isalnum():
+        if (
+            p not in {dst.parent / name / (uid + ".hold") for name in HOLDS}
+            or len(uid) != 32
+            or not uid.isalnum()
+        ):
             raise ValueError("清单异常")
         if expired and time.time() - r["t"] < 30 * DAY:
             raise ValueError("尚未到期")

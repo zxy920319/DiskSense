@@ -7,3 +7,4 @@
 - [pystray](https://github.com/moses-palmer/pystray) 0.19.5 使用 LGPL v3 或更高版本。保留 COPYING 和 COPYING.LGPL。可在项目虚拟环境替换该库后用 build.ps1 重新构建。
 - [Pillow](https://github.com/python-pillow/Pillow)、[psutil](https://github.com/giampaolo/psutil)、[six](https://github.com/benjaminp/six) 和 [pnpm](https://github.com/pnpm/pnpm) 的版本见 requirements.txt 与 package-lock.json。分别参见各发行包的 LICENSE 文本。
 - Git、Node.js、uv、Docker Desktop、Ollama 和显卡驱动是可选的本机外部工具，源码包不包含这些程序。
+- [PyYAML](https://github.com/yaml/pyyaml) 6.0.4 使用 MIT 许可证，用于只读解析 YAML 配置。

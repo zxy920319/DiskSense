@@ -20,6 +20,11 @@ class ReportViews:
         self.title.configure(text=page)
         for k, b in self.pagebuttons.items():
             b.configure(bg=TEAL if k == page else INK)
+        if page == "AI 环境":
+            self.draw_agents()
+            if not self.testing and not self.busy:
+                self.refresh_agents()
+            return
         d = self.snapshot
         self.subtitle.configure(text=(report.metadata(d) if d else "首次启动，请设置范围。"))
         if page == "扫描设置":

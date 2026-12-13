@@ -3,9 +3,16 @@
 import os
 from pathlib import Path
 
-from disksense.DiskCare import unsafe
+from witchup_vault.DiskCare import unsafe
 
-SUFFIX = ".disksense-disabled"
+SUFFIX = ".witchup-vault-disabled"
+SUFFIXES = (SUFFIX, ".disksense-disabled")
+
+
+def original(name):
+    return next((name.removesuffix(s) for s in SUFFIXES if name.endswith(s)), name)
+
+
 WEIGHTS = {".safetensors", ".gguf", ".ckpt", ".onnx", ".pt", ".pth"}
 
 
@@ -47,7 +54,7 @@ def toggle(r):
         raise ValueError("已检测到引用、仓库管理或不支持的文件类型。")
     p = Path(r["path"])
     restore = r.get("disabled", False)
-    if not p.is_absolute() or restore != p.name.endswith(SUFFIX):
+    if not p.is_absolute() or restore != p.name.endswith(SUFFIXES):
         raise ValueError("路径和状态不一致")
     target = p.with_suffix("") if restore else p.with_name(p.name + SUFFIX)
     s = p.lstat()
@@ -59,7 +66,7 @@ def toggle(r):
         raise FileExistsError("目标已存在，未覆盖")
     if os.name != "nt":
         raise OSError("仅支持 Windows")
-    from disksense.locking import exclusive
+    from witchup_vault.locking import exclusive
 
     exclusive(p)
     p.rename(target)

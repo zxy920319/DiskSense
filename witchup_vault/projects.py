@@ -10,8 +10,8 @@ from pathlib import Path
 
 import psutil
 
-from disksense import ops as o
-from disksense.engine import D, H, L, W, key, safe, sessions, sub
+from witchup_vault import ops as o
+from witchup_vault.engine import D, H, L, W, key, safe, sessions, sub
 
 GIT = Path("C:/Program Files/Git/cmd/git.exe")
 UV = H / ".local/bin/uv.exe"
@@ -287,11 +287,10 @@ def automatic(data):
 
 
 def store_root(p):
-    return (
-        L / "DiskSenseStores"
-        if p.anchor.casefold() == H.anchor.casefold()
-        else Path(p.anchor) / "DiskSenseStores"
-    )
+    base = L if p.anchor.casefold() == H.anchor.casefold() else Path(p.anchor)
+    current = base / "WitchupVaultStores"
+    legacy = base / "DiskSenseStores"
+    return legacy if legacy.exists() and not current.exists() else current
 
 
 def deps(p, kind, execute=False):
@@ -406,7 +405,7 @@ def relocate(p, dest, state):
     listing = [(x, o.proof(x)) for x in o.walk_files(p)]
     if not any(x == p / ".git" for x, _ in listing):
         raise ValueError("缺少 Git 指针")
-    if any((Path(d) / o.VAULT).exists() for d, _, _ in os.walk(p)):
+    if any((Path(d) / hold).exists() for d, _, _ in os.walk(p) for hold in o.HOLDS):
         raise ValueError("工作树含隔离文件")
     if shutil.disk_usage(dest.parent).free < sum(sig[2] for _, sig in listing):
         raise ValueError("目标空间不足")
@@ -421,7 +420,7 @@ def relocate(p, dest, state):
             raise ValueError("文件校验失败，原工作树未变")
     if state != inspect_tree(p) or any(o.proof(x) != sig for x, sig in listing):
         raise ValueError("工作树已变化")
-    backup = p.with_name(p.name + ".disksense-backup-" + uuid.uuid4().hex[:8])
+    backup = p.with_name(p.name + ".witchup-vault-backup-" + uuid.uuid4().hex[:8])
     o.audit("Git 跨盘准备", p, "备份 " + str(backup))
     p.rename(backup)
     try:
@@ -437,7 +436,7 @@ def relocate(p, dest, state):
             backup.rename(p)
             git(state["main"], "worktree", "repair", str(p))
         raise
-    (backup / ".git").rename(backup / ".disksense-git-pointer")
+    (backup / ".git").rename(backup / ".witchup-vault-git-pointer")
     forget(p)
     o.audit("Git 跨盘完成", dest, "保留备份 " + str(backup))
 
@@ -464,7 +463,7 @@ def cache_copy(p, dest):
 
     for d, dirs, files in os.walk(p, onerror=fail):
         for v in dirs + files:
-            if v.lower() == o.VAULT or not safe(Path(d) / v):
+            if v.lower() in o.HOLDS or not safe(Path(d) / v):
                 raise ValueError("存在隔离文件或链接，禁止复制切换")
         for v in files:
             x = Path(d) / v
@@ -486,7 +485,7 @@ def cache_copy(p, dest):
         or any(o.proof(x) != sig for x, sig in listing)
     ):
         raise ValueError("源目录有变化，未切换")
-    bak = p.with_name(p.name + ".disksense-backup-" + uuid.uuid4().hex[:8])
+    bak = p.with_name(p.name + ".witchup-vault-backup-" + uuid.uuid4().hex[:8])
     o.audit("缓存切换准备", p, str(dest) + " 备份 " + str(bak))
     p.rename(bak)
     try:

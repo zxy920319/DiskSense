@@ -202,11 +202,11 @@ class Monitor:
         o.audit("提醒", "C:", msg)
         if self.tray:
             try:
-                self.tray.notify(msg, "DiskSense")
+                self.tray.notify(msg, "Witchup Vault")
             except Exception:
                 pass
         else:
-            messagebox.showwarning("DiskSense", msg)
+            messagebox.showwarning("Witchup Vault", msg)
 
     def tick(self):
         self.w.after(1200, self.tick)
@@ -286,11 +286,13 @@ class Monitor:
     def minimize(self):
         if not self.tray:
             menu = pystray.Menu(
-                pystray.MenuItem("打开DiskSense", lambda: self.notifications.put("show"), default=True),
+                pystray.MenuItem(
+                    "打开 Witchup Vault", lambda: self.notifications.put("show"), default=True
+                ),
                 pystray.MenuItem("按当前设置扫描", lambda: self.notifications.put("scan")),
                 pystray.MenuItem("退出", lambda: self.notifications.put("exit")),
             )
-            self.tray = pystray.Icon("DiskSense", icon(), "DiskSense", menu)
+            self.tray = pystray.Icon("Witchup Vault", icon(), "Witchup Vault", menu)
 
             def run():
                 try:

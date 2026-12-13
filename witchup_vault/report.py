@@ -48,9 +48,9 @@ def export(d, dst):
     e = lambda x: escape(str(x))
     a = d.get("model") or {}
     text = [
-        """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>DiskSense · 扫描总览</title>
+        """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Witchup Vault · 扫描总览</title>
 <style>body{margin:4% auto;max-width:1080px;padding:0 24px;font:16px/1.65 "Segoe UI",sans-serif;color:#153447}h1,h2{color:#006958}section{border-bottom:1px solid #d5e0e1;padding:15px 0;overflow-wrap:anywhere}strong{color:#ab3023}small{display:block;color:#546976}nav{background:#edf5f5;padding:12px}a{color:#106473;margin-right:20px}summary{cursor:pointer}em{color:#187861}i{color:#8e5c00}</style>""",
-        "<h1>DiskSense · 扫描总览</h1>",
+        "<h1>Witchup Vault · 扫描总览</h1>",
         e(metadata(d)),
         '<p>离线只读副本，包含本机路径，请勿公开。请在桌面总览选择对应行进入受保护的操作流程。</p><nav><a href="#review">处理建议</a><a href="#tasks">工作树</a><a href="#models">模型</a><a href="#dupes">重复文件</a></nav>',
     ]

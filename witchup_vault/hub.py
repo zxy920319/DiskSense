@@ -2,7 +2,7 @@ import queue
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from disksense import ops as o
+from witchup_vault import ops as o
 
 from .app import INK, TEAL, Desktop
 
@@ -22,9 +22,10 @@ TOOLS = [
 from .maintenance import Maintenance
 from .monitor import Monitor
 from .widgets import icon
+from .agent_ui import AgentPage
 
 
-class DiskSense(Maintenance, Monitor, Desktop):
+class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
     def __init__(self, w, testing=False):
         self.tray = None
         self.monitoring = False
@@ -40,7 +41,7 @@ class DiskSense(Maintenance, Monitor, Desktop):
         self.extra_menu = False
         self.tree_rows = []
         super().__init__(w)
-        self.w.title("DiskSense v0.0.5 · Windows 磁盘管理")
+        self.w.title("Witchup Vault v0.0.6 · Windows 磁盘管理")
         self.image = __import__("PIL.ImageTk", fromlist=["PhotoImage"]).PhotoImage(icon())
         w.iconphoto(True, self.image)
         self.primary = list(self.pagebuttons)

@@ -13,7 +13,7 @@
 *.local.py
 .env*
 data/
-DiskSense-data/
+Witchup Vault-data/
 dist/
 build/
 *.sqlite*
@@ -25,9 +25,9 @@ build/
 node_modules/
 __pycache__/
 
-!/disksense/
-!/disksense/*.py
-!/disksense/*.json
+!/witchup_vault/
+!/witchup_vault/*.py
+!/witchup_vault/*.json
 !/assets/
 !/assets/*.png
 !/assets/*.svg
@@ -37,3 +37,6 @@ __pycache__/
 !/LICENSE
 !/README.en.md
 !/pyproject.toml
+
+!/witchup_vault/brand.png
+DiskSense-data/

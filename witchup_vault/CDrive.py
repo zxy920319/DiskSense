@@ -15,9 +15,10 @@ def collect(root, observe=None):
                 for e in entries:
                     try:
                         s = e.stat(follow_symlinks=False)
-                        if e.name == ".disksense-hold" or s.st_file_attributes & (
-                            0x400 | 0x1000 | 0x40000 | 0x400000
-                        ):
+                        if e.name.lower() in (
+                            ".witchup-vault-hold",
+                            ".disksense-hold",
+                        ) or s.st_file_attributes & (0x400 | 0x1000 | 0x40000 | 0x400000):
                             a[8] += 1
                         elif e.is_dir(follow_symlinks=False):
                             b = visit(e.path, depth + 1)

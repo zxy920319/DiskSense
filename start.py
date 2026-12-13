@@ -4,8 +4,8 @@ from pathlib import Path
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from disksense import hub
-from disksense import projects as pj
+from witchup_vault import hub
+from witchup_vault import projects as pj
 
 
 def main():
@@ -13,13 +13,16 @@ def main():
     if not test:
         api = ctypes.WinDLL("kernel32", use_last_error=True)
         api.CreateMutexW.restype = ctypes.c_void_p
+        # Also coordinate with the previous executable when sharing its data directory.
         _mutex = api.CreateMutexW(None, False, "Local\\DiskSenseDesktop")
         if ctypes.get_last_error() == 183:
-            ctypes.windll.user32.MessageBoxW(None, "DiskSense已运行，请检查系统托盘。", "DiskSense", 64)
+            ctypes.windll.user32.MessageBoxW(
+                None, "Witchup Vault 已运行，请检查系统托盘。", "Witchup Vault", 64
+            )
             return
     root = hub.tk.Tk()
     root.withdraw()
-    ui = hub.DiskSense(root, testing=test)
+    ui = hub.WitchupVault(root, testing=test)
     if test:
         failed = []
         root.report_callback_exception = lambda t, v, b: failed.append(str(v))
@@ -32,7 +35,7 @@ def main():
             raise RuntimeError("missing pnpm")
         if pj.NODE.is_file():
             assert pj.run([pj.NODE, pj.PNPM, "--version"]).startswith("10.")
-        from disksense import models
+        from witchup_vault import models
 
         models.rules()
         root.destroy()

@@ -117,7 +117,7 @@ class Maintenance:
     def vault_page(self):
         current = o.vault()
         self.info(
-            "隔离文件在原路径旁的 .disksense-hold 目录，默认不自动过期。可恢复到原路径，或在复核后永久清除。已清除模型只有登记了可下载来源才能重下。"
+            "隔离文件在原路径旁的 .witchup-vault-hold 目录，默认不自动过期。可恢复到原路径，或在复核后永久清除。已清除模型只有登记了可下载来源才能重下。"
         )
         rows = [
             row(

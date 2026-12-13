@@ -20,7 +20,7 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r requirements.txt uv
       - run: npm.cmd ci --ignore-scripts --no-audit --no-fund
-      - run: python -m compileall -q disksense start.py
-      - run: python -m unittest -v test_rules
+      - run: python -m compileall -q witchup_vault start.py
+      - run: python -m unittest -v test_rules test_inventory
       - run: python test_fixture.py
       - run: python start.py --self-test

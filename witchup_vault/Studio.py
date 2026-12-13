@@ -6,8 +6,8 @@ import re
 import time
 from pathlib import Path
 
-from disksense import Review
-from disksense.DiskCare import unsafe
+from witchup_vault import Review
+from witchup_vault.DiskCare import unsafe
 
 HISTORY = Path(__file__).resolve().parent / "history"
 H = Path.home()
@@ -78,7 +78,9 @@ def inventory(roots, wdirs, deep=True):
                         for e in es:
                             try:
                                 s = e.stat(follow_symlinks=False)
-                                if e.name == ".disksense-hold" or unsafe(s):
+                                if e.name.lower() in (".witchup-vault-hold", ".disksense-hold") or unsafe(
+                                    s
+                                ):
                                     skipped += 1
                                 elif e.is_dir(follow_symlinks=False):
                                     stack.append(e.path)
@@ -104,7 +106,7 @@ def inventory(roots, wdirs, deep=True):
             ext = p.suffix.lower()
             part = ext in (".downloadinprogress", ".incomplete", ".part", ".crdownload")
             blob = "blobs" in p.parts
-            disabled = p.name.endswith(Review.SUFFIX)
+            disabled = p.name.endswith(Review.SUFFIXES)
             if not (
                 disabled
                 or part

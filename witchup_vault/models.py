@@ -60,7 +60,7 @@ def graph_info(folders, items):
     count = 0
     for r in items:
         if not r["blob"]:
-            mapping[r["name"].removesuffix(Review.SUFFIX).lower()].append(r["path"])
+            mapping[Review.original(r["name"]).lower()].append(r["path"])
     for folder in folders:
         if not safe(folder):
             errors.append(str(folder))

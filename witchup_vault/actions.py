@@ -15,7 +15,7 @@ class Actions:
         dst = filedialog.asksaveasfilename(
             defaultextension=".html",
             filetypes=[("HTML", "*.html")],
-            initialfile="DiskSense-" + time.strftime("%Y%m%d-%H%M%S") + ".html",
+            initialfile="Witchup Vault-" + time.strftime("%Y%m%d-%H%M%S") + ".html",
         )
         if dst:
             if Path(dst).suffix.lower() != ".html":
