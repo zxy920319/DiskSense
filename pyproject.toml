@@ -23,3 +23,6 @@ witchup-vault = "start:main"
 
 [tool.ruff]
 line-length = 108
+
+[project.scripts]
+vault = "witchup_vault.background:main"

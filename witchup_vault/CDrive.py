@@ -4,14 +4,14 @@ import time
 M = 1024**2
 
 
-def collect(root, observe=None):
+def collect(root, observe=None, listing=os.scandir):
     rows = []
 
     def visit(path, depth):
         # bytes, count, small bytes, small count, tiny bytes, tiny count, newest, errors, skipped
         a = [0] * 9
         try:
-            with os.scandir(path) as entries:
+            with listing(path) as entries:
                 for e in entries:
                     try:
                         s = e.stat(follow_symlinks=False)

@@ -31,12 +31,22 @@ def load(name, default):
 
 def save(name, data):
     DATA.mkdir(exist_ok=True)
-    t = DATA / (name + ".tmp")
+    t = DATA / (name + uuid.uuid4().hex + ".tmp")
     t.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
     os.replace(t, DATA / name)
 
 
-def assemble(scans, groups, models_raw, folders, scope, dupe_note, status=lambda s: None, session=True):
+def assemble(
+    scans,
+    groups,
+    models_raw,
+    folders,
+    scope,
+    dupe_note,
+    status=lambda s: None,
+    session=True,
+    stop=lambda: False,
+):
     migrate()
     status("匹配工作树附件与会话元数据")
     refs, mode, errors = sessions() if session else ({}, "未启用", 0)
@@ -135,11 +145,13 @@ def assemble(scans, groups, models_raw, folders, scope, dupe_note, status=lambda
             )
         data["model"] = a
     data["growth"].sort(key=lambda x: -abs(x[2]))
+    if stop():
+        raise InterruptedError("已取消扫描")
     save("latest.json", data)
     return data
 
 
-def scan(opts, status, stop):
+def scan(opts, status, stop, listing=os.scandir):
     disks = []
     groups = []
     a = None
@@ -180,7 +192,7 @@ def scan(opts, status, stop):
             if not safe(Path(root)):
                 raise ValueError("不可访问或重定向目录 " + root)
             large = []
-            snap = CDrive.collect(root, observe)
+            snap = CDrive.collect(root, observe, listing)
             snap["large"] = large
             disks.append(snap)
         if dup:
@@ -215,7 +227,7 @@ def scan(opts, status, stop):
                 save("public.json", cached)
     if stop():
         raise InterruptedError("已取消扫描")
-    return assemble(disks, groups, a, folders, opts["disks"], note, status, opts["session"])
+    return assemble(disks, groups, a, folders, opts["disks"], note, status, opts["session"], stop)
 
 
 def stats(data):

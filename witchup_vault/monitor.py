@@ -1,3 +1,4 @@
+from .background import gui_scan
 import collections
 import datetime
 import os
@@ -169,7 +170,7 @@ class Monitor:
             ("alerts", "监测 C 盘可用空间和 24 小时增长"),
             ("auto_sessions", "定时扫描后隔离 7 天闲置会话的可重建 Python 缓存"),
             ("expiry", "每日永久清除已隔离满 30 天的文件"),
-            ("startup", "Windows 登录时启动到托盘"),
+            ("startup", "Windows 登录时启动后台服务"),
         ]:
             prefs[name] = tk.BooleanVar(value=o.pref(name, False))
             ttk.Checkbutton(self.body, text=title, variable=prefs[name]).pack(anchor="w", pady=4)
@@ -225,7 +226,7 @@ class Monitor:
                 ("缩到托盘", self.minimize),
             ]
         )
-        self.info("日程错过后在当天首次启动时补跑。关闭窗口会退出，需后台监控时使用托盘。")
+        self.info("日程错过后在当天首次启动时补跑。关闭窗口后文件服务继续运行，定时巡检仍需托盘。")
 
     def report(self):
         if not self.snapshot:
@@ -292,7 +293,7 @@ class Monitor:
             )
 
             def work():
-                d = scan(opts, lambda x: None, lambda: False)
+                d = gui_scan(opts, lambda x: None, lambda: False)
                 sv.reports(d)
                 pj.automatic(d)
                 return d

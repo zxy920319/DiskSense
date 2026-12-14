@@ -1,9 +1,11 @@
+from .background import gui_scan, snapshot
 """Single-window Windows client. No local HTTP server or web view."""
 
 import json
 import queue
 import subprocess
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -11,7 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from . import Review, Studio, controls, models
 from .actions import Actions
 from .advice import workshop
-from .core import load, save, scan, stats
+from .core import load, save, stats
 from .engine import safe
 from .report_ui import ReportViews
 from .theme import empty_hint, FIELD, INK, MUTED, TEAL, PANEL, WARN
@@ -30,7 +32,7 @@ class Desktop(Actions, ReportViews):
         self.jobs = queue.Queue()
         self.busy = False
         self.cancel = threading.Event()
-        self.snapshot = load("latest.json", {})
+        self.snapshot = snapshot()
         self.page = "空间总览"
         self.session_scan = False
         self.a = load("settings.json", {})
@@ -51,7 +53,7 @@ class Desktop(Actions, ReportViews):
             "扫描设置",
         ]
         self.message = tk.StringVar(
-            value="已加载上次快照，操作前请重新扫描。"
+            value=f"上次快照 · {max(0,int((time.time()-self.snapshot['now'])/60))} 分钟前 · 操作前请更新"
             if self.snapshot
             else "尚未扫描 · 选择扫描范围后可开始分析。"
         )
@@ -169,7 +171,7 @@ class Desktop(Actions, ReportViews):
             self.show("空间总览")
 
         self.worker(
-            lambda: scan(opts, lambda s: self.jobs.put(("msg", None, s)), self.cancel.is_set), done, True
+            lambda: gui_scan(opts, lambda s: self.jobs.put(("msg", None, s)), self.cancel.is_set), done, True
         )
 
     def saveopts(self):

@@ -4,11 +4,14 @@ from pathlib import Path
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from witchup_vault import hub
-from witchup_vault import projects as pj
+
 
 
 def main():
+    from witchup_vault import background
+    if "--service" in sys.argv:
+        return background.serve()
+    from witchup_vault import hub, projects as pj
     test = "--self-test" in sys.argv
     if not test:
         api = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -20,6 +23,8 @@ def main():
                 None, "Witchup Vault 已运行，请检查系统托盘。", "Witchup Vault", 64
             )
             return
+    if not test:
+        background.ensure()
     root = hub.tk.Tk()
     root.withdraw()
     ui = hub.WitchupVault(root, testing=test)
