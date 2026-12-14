@@ -193,7 +193,7 @@ class Collaboration:
                 return
             if self.pending() != r:
                 return
-            if self.status!="在线" or time.monotonic()>=self.online_until:
+            if self.status != "在线" or time.monotonic() >= self.online_until:
                 raise ValueError("等待 Hub 重新确认在线状态后再执行")
         if self.policy.decide(r.id, seconds):
             if self.run and self.run.process:
@@ -244,8 +244,8 @@ class Collaboration:
         r = self.pending()
         run = self.run
         summary = f"AI {'开启' if p and p.enabled else '关闭'} · {self.status} · 运行 {int(bool(self.alive()))} · 待批 {len(p.pending) if p else 0}"
-        if self.run and self.run.state in ("failed","control_failed","residual"):
-            summary+=" · 执行异常"
+        if self.run and self.run.state in ("failed", "control_failed", "residual"):
+            summary += " · 执行异常"
         self.summary.set(summary)
         if self.app.tray:
             self.app.tray.title = summary
@@ -334,7 +334,7 @@ class Collaboration:
                 self.status = "离线"
             else:
                 self.status = "在线"
-                self.online_until = time.monotonic()+10
+                self.online_until = time.monotonic() + 10
                 if result.get("stop") and self.alive() and result["stop"] == self.run.r.id:
                     self.stop()
                 if p and result.get("stop") in p.pending:
