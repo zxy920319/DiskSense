@@ -94,19 +94,21 @@ class Device:
             raise ValueError("配对回执不匹配")
         self._token = data["token"]
 
-    def remember(self,path):
+    def remember(self, path):
         import win32crypt
-        data=json.dumps([self.origin,self.id,self._token]).encode()
-        sealed=win32crypt.CryptProtectData(data,"Witchup Vault",None,None,None,1)
+
+        data = json.dumps([self.origin, self.id, self._token]).encode()
+        sealed = win32crypt.CryptProtectData(data, "Witchup Vault", None, None, None, 1)
         with path.open("xb") as f:
             f.write(sealed)
 
     @classmethod
-    def restore(cls,path):
+    def restore(cls, path):
         import win32crypt
-        _,data=win32crypt.CryptUnprotectData(path.read_bytes(),None,None,None,1)
-        origin,device,token=json.loads(data)
-        d=cls(origin)
-        d.id=identifier(device)
-        d._token=token
+
+        _, data = win32crypt.CryptUnprotectData(path.read_bytes(), None, None, None, 1)
+        origin, device, token = json.loads(data)
+        d = cls(origin)
+        d.id = identifier(device)
+        d._token = token
         return d

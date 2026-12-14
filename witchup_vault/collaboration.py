@@ -16,6 +16,7 @@ class Collaboration:
         self.status = "未配对"
         self.results = queue.Queue()
         self.waiting = False
+        self.online_until = 0
         self.next = 0
         self.summary = tk.StringVar(value="AI 关闭")
         ttk.Button(app.top, textvariable=self.summary, command=self.open).pack(side="right")
@@ -90,7 +91,7 @@ class Collaboration:
         )
         ttk.Label(
             w,
-            text="仅回传设备与项目标识、Agent 可用性、任务和执行编号、状态与时间。原文、路径和结果留在本机。自启见管理中心 → 巡检与告警。",
+            text="仅回传设备与项目标识、Agent 可用性、任务和执行编号、状态与时间。不向 Hub 上传文件、路径或结果。自启见管理中心 → 巡检与告警。",
             wraplength=850,
             padding=8,
         ).pack()
@@ -122,10 +123,12 @@ class Collaboration:
             raise ValueError("请先断开并等待同步结束")
         if not self.pairing.exists():
             raise ValueError("没有保存的配对")
-        d=Device.restore(self.pairing)
-        if messagebox.askyesno("恢复配对",f"{d.origin} · {d.id}\\n仅恢复状态同步，AI 保持关闭。", parent=self.window):
-            self.device=d
-            self.status="正在连接"
+        d = Device.restore(self.pairing)
+        if messagebox.askyesno(
+            "恢复配对", f"{d.origin} · {d.id}\n仅恢复状态同步，AI 保持关闭。", parent=self.window
+        ):
+            self.device = d
+            self.status = "正在连接"
 
     def pair(self):
         if self.device or self.waiting:
@@ -147,7 +150,11 @@ class Collaboration:
         d.pair(code)
         self.device = d
         self.status = "已配对"
-        if messagebox.askyesno("记住设备","使用 Windows 用户加密保存配对，以便重启后手动恢复并补报？不保存执行授权。",parent=self.window):
+        if messagebox.askyesno(
+            "记住设备",
+            "使用 Windows 用户加密保存配对，以便重启后手动恢复并补报？不保存执行授权。",
+            parent=self.window,
+        ):
             d.remember(self.pairing)
 
     def bind(self):
@@ -186,15 +193,21 @@ class Collaboration:
                 return
             if self.pending() != r:
                 return
+            if self.status!="在线" or time.monotonic()>=self.online_until:
+                raise ValueError("等待 Hub 重新确认在线状态后再执行")
         if self.policy.decide(r.id, seconds):
+            if self.run and self.run.process:
+                self.run.poll()
             self.run = Run(self.policy, r)
             try:
                 self.run.launch()
             except Exception:
                 if not self.alive():
+                    self.run.work.cleanup()
                     self.run.event("failed")
                 raise
-            self.app.notify("Codex 已启动 · " + r.task)
+            if self.alive():
+                self.app.notify("Codex 已启动 · " + r.task)
 
     def control(self, pause):
         if self.alive():
@@ -212,7 +225,7 @@ class Collaboration:
             finally:
                 self.stop()
 
-    def disconnect(self,forget=True):
+    def disconnect(self, forget=True):
         if self.policy:
             self.policy.enabled = False
             self.revoke()
@@ -221,7 +234,7 @@ class Collaboration:
         if forget and self.audit:
             self.pairing.unlink(missing_ok=True)
         if self.device:
-            self.device._token=None
+            self.device._token = None
         self.device = self.policy = None
         self.status = "未配对"
 
@@ -231,6 +244,8 @@ class Collaboration:
         r = self.pending()
         run = self.run
         summary = f"AI {'开启' if p and p.enabled else '关闭'} · {self.status} · 运行 {int(bool(self.alive()))} · 待批 {len(p.pending) if p else 0}"
+        if self.run and self.run.state in ("failed","control_failed","residual"):
+            summary+=" · 执行异常"
         self.summary.set(summary)
         if self.app.tray:
             self.app.tray.title = summary
@@ -300,7 +315,7 @@ class Collaboration:
             if self.policy:
                 for r in list(self.policy.pending.values()):
                     if time.time() >= r.expires:
-                        self.policy.decide(r.id, None)
+                        self.policy.expire(r)
             self.sync()
         except Exception:
             self.status = "异常，请检查活动记录"
@@ -319,12 +334,18 @@ class Collaboration:
                 self.status = "离线"
             else:
                 self.status = "在线"
+                self.online_until = time.monotonic()+10
                 if result.get("stop") and self.alive() and result["stop"] == self.run.r.id:
                     self.stop()
                 if p and result.get("stop") in p.pending:
-                    p.decide(result["stop"],None)
-                if p and p.enabled and result.get("request") and result["request"].get("id") != result.get("stop"):
-                    before=self.pending()
+                    p.decide(result["stop"], None)
+                if (
+                    p
+                    and p.enabled
+                    and result.get("request")
+                    and result["request"].get("id") != result.get("stop")
+                ):
+                    before = self.pending()
                     p.offer(Request(**result["request"]))
                     if not before and self.pending():
                         self.app.w.deiconify()

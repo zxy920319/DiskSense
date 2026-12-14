@@ -111,20 +111,20 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(run.state, "stopped")
 
     def test_device_recovery(self):
-        path=self.root/"pair"
+        path = self.root / "pair"
         self.d.remember(path)
-        self.assertNotIn(self.d._token.encode(),path.read_bytes())
-        d=Device.restore(path)
-        self.assertEqual((self.d.origin,self.d.id,self.d._token),(d.origin,d.id,d._token))
-        self.assertFalse(Permissions(d,self.p.project,self.audit).enabled)
+        self.assertNotIn(self.d._token.encode(), path.read_bytes())
+        d = Device.restore(path)
+        self.assertEqual((self.d.origin, self.d.id, self.d._token), (d.origin, d.id, d._token))
+        self.assertFalse(Permissions(d, self.p.project, self.audit).enabled)
 
     def test_expired_and_unconfined(self):
-        self.p.enabled=True
+        self.p.enabled = True
         with self.assertRaises(PermissionError):
-            self.p.offer(replace(self.r,expires=1))
-        for action in ("write","command","push"):
-            r=replace(self.r,id=action,action=action)
+            self.p.offer(replace(self.r, expires=1))
+        for action in ("write", "command", "push"):
+            r = replace(self.r, id=action, action=action)
             self.p.offer(r)
-            self.p.decide(r.id,0)
+            self.p.decide(r.id, 0)
             with self.assertRaises(PermissionError):
-                snapshot(self.p,r)
+                snapshot(self.p, r)

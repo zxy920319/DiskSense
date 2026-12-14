@@ -73,6 +73,10 @@ class Permissions:
             return
         self.pending[r.id] = r
 
+    def expire(self,r):
+        self.pending.pop(r.id,None)
+        self.audit.record(r,"expired","vault")
+
     def decide(self, key, seconds):
         r = self.pending.pop(key)
         if seconds is None:

@@ -116,10 +116,13 @@ class Run:
             finally:
                 handle.Close()
             self.policy.check(self.r)
+            self.event('starting')
             self.proc.resume()
             self.poll()
-            if self.process.poll() is None:
-                self.event("running")
+            if self.process.poll() is None and self.proc.status()!=psutil.STATUS_STOPPED:
+                self.event('running')
+            elif self.process.poll() is None:
+                raise RuntimeError('未确认进程启动')
         except Exception:
             self.stop()
             raise
