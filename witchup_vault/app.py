@@ -14,17 +14,18 @@ from .advice import workshop
 from .core import load, save, scan, stats
 from .engine import safe
 from .report_ui import ReportViews
-from .theme import FIELD, INK, MUTED, TEAL, PANEL, WARN
+from .theme import empty_hint, FIELD, INK, MUTED, TEAL, PANEL, WARN
 
 
 class Desktop(Actions, ReportViews):
     def __init__(self, w):
         self.w = w
-        from .theme import install
+        from .theme import install, scale
 
         w.title("Witchup Vault · 本机设备与 AI 协作")
         w.geometry("1200x790")
-        w.minsize(910, 640)
+        w.minsize(round(910 * scale(w)), round(640 * scale(w)))
+        self.ui_scale = scale(w)
         install(w)
         self.jobs = queue.Queue()
         self.busy = False
@@ -58,6 +59,9 @@ class Desktop(Actions, ReportViews):
         bottom.pack(side="bottom", fill="x")
         self.pbar = ttk.Progressbar(bottom, length=92, mode="indeterminate")
 
+        ttk.Button(bottom, text="快捷键  F1", style="Tab.TButton", command=self.help_keys).pack(
+            side="right"
+        )
         self.status_label = ttk.Label(bottom, textvariable=self.message, foreground=MUTED)
         self.status_label.pack(side="left", fill="x", expand=True)
         self.shell()
@@ -77,7 +81,23 @@ class Desktop(Actions, ReportViews):
         self.ai_text = (
             "仅发送汇总数字至本机回环地址。不会发送文件名、路径、提示词历史或对话。模型只提供建议。"
         )
+        self.w.bind("<Control-f>", self.focus_filter)
+        self.w.bind("<F1>", self.help_keys)
         self.poll()
+
+    def help_keys(self, event=None):
+        messagebox.showinfo(
+            "键盘操作",
+            "Alt+Home    设备收件箱\nCtrl+Shift+E    执行与权限\nCtrl+F    筛选当前表格\nEsc    清空筛选或收起权限窗口\nEnter    打开所选项的处理入口或定位\n空间地图    方向键选择，Enter 进入，退格返回",
+            parent=self.w,
+        )
+
+    def focus_filter(self, event):
+        entry = getattr(self, "filter_entry", None)
+        if entry and entry.winfo_exists():
+            entry.focus_set()
+            entry.selection_range(0, "end")
+            return "break"
 
     def worker(self, func, done, scan=False):
         if self.busy:
@@ -92,6 +112,8 @@ class Desktop(Actions, ReportViews):
         def work():
             try:
                 self.jobs.put(("done", done, func()))
+            except InterruptedError:
+                self.jobs.put(("cancel", None, "已取消扫描。上次快照保持不变。"))
             except Exception as e:
                 self.jobs.put(("err", None, str(e)))
 
@@ -108,7 +130,9 @@ class Desktop(Actions, ReportViews):
             self.pbar.stop()
             self.pbar.pack_forget()
             self.go.configure(state="normal", text="扫描磁盘")
-            if k == "err":
+            if k == "cancel":
+                self.message.set(v)
+            elif k == "err":
                 self.message.set(v[:90])
                 messagebox.showwarning("任务未完成", v[:850])
             else:
@@ -119,6 +143,7 @@ class Desktop(Actions, ReportViews):
         if self.busy:
             if self.session_scan:
                 self.cancel.set()
+                self.go.configure(text="正在取消", state="disabled")
                 self.message.set("正在结束当前检查…")
             return
         roots = [Path(d) for d, v in self.drive.items() if v.get()] + list(map(Path, self.extra))
@@ -253,7 +278,7 @@ class Desktop(Actions, ReportViews):
         f.pack(fill="x", pady=(0, 6))
         for j, (k, v) in enumerate(metrics):
             c = tk.Frame(f, bg=PANEL, padx=13, pady=6)
-            c.grid(row=0, column=j, sticky="nsew", padx=(0, 8))
+            c.grid(row=0, column=j, sticky="nsew", padx=(0, 8 if j + 1 < len(metrics) else 0))
             f.columnconfigure(j, weight=1, uniform="cards")
             tk.Label(c, text=k, fg=MUTED, bg=PANEL).pack(anchor="w")
             tk.Label(c, text=v, bg=PANEL, fg=TEAL, font=("Segoe UI", 16, "bold")).pack(anchor="w")
@@ -264,10 +289,14 @@ class Desktop(Actions, ReportViews):
         self.risk_bar(risk)
         bar = ttk.Frame(self.body)
         bar.pack(fill="x", pady=(0, 7))
-        ttk.Label(bar, text="筛选  ").pack(side="left")
+        ttk.Label(bar, text="筛选", foreground=MUTED).pack(side="left", padx=(0, 8))
         q = tk.StringVar()
-        ttk.Entry(bar, textvariable=q, width=8).pack(side="left", fill="x", expand=True)
-        count = ttk.Label(bar)
+        self.filter_entry = ttk.Entry(bar, textvariable=q, width=8)
+        self.filter_entry.pack(side="left", fill="x", expand=True)
+        self.filter_entry.bind("<Escape>", lambda event: q.set(""))
+        self.filter_entry.bind("<Down>", lambda event: tree.focus_set())
+
+        count = ttk.Label(bar, foreground=MUTED)
         count.pack(side="left", padx=8)
         for title, fn in actions:
             ttk.Button(bar, text=title, command=fn).pack(side="left", padx=3)
@@ -282,10 +311,32 @@ class Desktop(Actions, ReportViews):
         sb.pack(side="right", fill="y")
         h = ttk.Scrollbar(area, orient="horizontal", command=tree.xview)
         h.pack(side="bottom", fill="x")
-        tree.configure(yscrollcommand=sb.set, xscrollcommand=h.set)
+
+        def scroll_x(start, end):
+            h.set(start, end)
+            if float(start) <= 0 and float(end) >= 1:
+                h.pack_forget()
+            elif not h.winfo_manager():
+                h.pack(side="bottom", fill="x", before=tree)
+
+        tree.configure(yscrollcommand=sb.set, xscrollcommand=scroll_x)
         tree.pack(fill="both", expand=True)
-        detail = tk.Text(self.body, height=2, bg=FIELD, relief="flat", fg=INK, wrap="word", padx=10, pady=6)
-        detail.pack(side="bottom", before=area, fill="x", pady=(6, 0))
+        base = ttk.Frame(self.body)
+        base.pack(side="bottom", before=area, fill="x", pady=(6, 0))
+        detail = tk.Text(base, height=2, bg=FIELD, relief="flat", fg=INK, wrap="word", padx=10, pady=6)
+        detail_scroll = ttk.Scrollbar(base, command=detail.yview)
+        detail_scroll.pack(side="right", fill="y")
+        detail.configure(yscrollcommand=detail_scroll.set)
+        detail.pack(fill="both", expand=True)
+
+        def resize_detail(event):
+            n = 4 if self.w.winfo_height() >= 760 * self.ui_scale else 2
+            if int(detail["height"]) != n:
+                detail.configure(height=n)
+
+        detail.configure(height=4 if self.w.winfo_height() >= 760 * self.ui_scale else 2)
+        area.bind("<Configure>", resize_detail)
+        blank = tk.Label(tree, bg=PANEL, fg=MUTED, justify="center", wraplength=460, padx=10, pady=3)
 
         def explain(text):
             detail.config(state="normal")
@@ -302,6 +353,7 @@ class Desktop(Actions, ReportViews):
                     if "估" in line
                     else "plain",
                 )
+            detail.yview_moveto(0)
             detail.config(state="disabled")
 
         self.rows = rows
@@ -313,11 +365,38 @@ class Desktop(Actions, ReportViews):
 
         tree.bind("<<TreeviewSelect>>", select)
         if self.page != "AI 环境":
-            tree.bind("<Double-1>", lambda e: self.guarded() if risk else self.locate())
+
+            def activate(event):
+                if event.keysym == "Return" or tree.identify_row(event.y):
+                    if tree.selection():
+                        self.guarded() if risk else self.locate()
+
+            tree.bind("<Double-1>", activate)
+            tree.bind("<Return>", activate)
         state = [None, False]
         tree.tag_configure("alt", background=FIELD)
 
-        def fill():
+        batch_job = None
+
+        def append_rows(ids, start):
+            nonlocal batch_job
+            batch_job = None
+            for j in range(start, min(start + 400, len(ids))):
+                i = ids[j]
+                tree.insert("", "end", iid=str(i), values=rows[i][0], tags=("alt",) if j % 2 else ())
+            if start + 400 < len(ids):
+                batch_job = tree.after(8, append_rows, ids, start + 400)
+
+        def cancel_batch(event=None):
+            nonlocal batch_job
+            if batch_job:
+                tree.after_cancel(batch_job)
+                batch_job = None
+
+        tree.bind("<Destroy>", cancel_batch)
+
+        def fill(preserve=False):
+            cancel_batch()
             self.searchjob = None
             if not tree.winfo_exists():
                 return
@@ -330,30 +409,67 @@ class Desktop(Actions, ReportViews):
             col, desc = state
             if col is not None:
                 ids.sort(key=lambda i: rows[i][4].get(col, str(rows[i][0][col]).casefold()), reverse=desc)
-            count.configure(text=str(len(ids)) + " 项")
+            count.configure(text=(f"{len(ids)} / {len(rows)} 项" if text else f"{len(ids)} 项"))
+            previous = tree.selection() if preserve else ()
+            blank.place_forget()
             tree.delete(*tree.get_children())
-            for j, i in enumerate(ids):
-                tree.insert("", "end", iid=str(i), values=rows[i][0], tags=("alt",) if j % 2 else ())
+            # Sorting and selection-sensitive scans must keep every row addressable.
+            if len(ids) > 2000 and not preserve and self.page not in ("空间总览", "清理预览"):
+                append_rows(ids, 0)
+            else:
+                for j, i in enumerate(ids):
+                    tree.insert("", "end", iid=str(i), values=rows[i][0], tags=("alt",) if j % 2 else ())
             if ids:
                 first = (
                     next((i for i in ids if rows[i][2] and workshop(rows[i][2])), ids[0])
                     if self.page == "空间总览"
                     else ids[0]
                 )
+                if previous and tree.exists(previous[0]):
+                    first = int(previous[0])
+                tree.focus(str(first))
                 tree.selection_set(str(first))
+                tree.see(str(first))
                 select()
             else:
                 if risk:
                     self.describe(None)
-                explain("当前没有匹配项。")
+                blank.configure(text=empty_hint(self.page, bool(text)))
+                blank.place(relx=0.5, rely=0.60, anchor="center")
+                explain("按 Ctrl+F 筛选，按 Esc 清空。" if rows else "暂无选中项")
 
         def sort(i):
+            if self.searchjob:
+                self.w.after_cancel(self.searchjob)
             state[:] = [i, not state[1] if state[0] == i else True]
-            fill()
+            for idx, (heading, _) in enumerate(fields):
+                suffix = ("  ↓" if state[1] else "  ↑") if i == idx else ""
+                tree.heading(str(idx), text=heading + suffix)
+            fill(True)
 
         for i, (name, width) in enumerate(fields):
-            tree.heading(str(i), text=name, command=lambda i=i: sort(i))
-            tree.column(str(i), width=width, minwidth=60, stretch=i == 0, anchor="w")
+            align = (
+                "e"
+                if name
+                in {
+                    "大小",
+                    "文件数",
+                    "数量",
+                    "小文件",
+                    "较上次",
+                    "会话数",
+                    "占用",
+                    "释放空间",
+                    "逻辑大小",
+                    "已分配",
+                    "变化量",
+                    "净变化",
+                    "恢复成本（天）",
+                }
+                else "w"
+            )
+            tree.heading(str(i), text=name, anchor=align, command=lambda i=i: sort(i))
+            tree.column(str(i), width=width, minwidth=60, stretch=i == 0, anchor=align)
 
         def search(*_):
             if self.searchjob:

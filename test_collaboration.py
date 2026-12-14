@@ -128,6 +128,10 @@ class CollaborationTests(unittest.TestCase):
         window.control(True)
         window.remote_control({"resume": "one"})
         self.assertEqual(run.state, "control_failed")
+        self.assertTrue(window.paused())
+        self.assertIn("本机已暂停",window.execution_label())
+        window.control(False)
+        self.assertFalse(window.paused())
         window.remote_control({"stop": "one"})
         self.assertEqual(run.state, "stopped")
 

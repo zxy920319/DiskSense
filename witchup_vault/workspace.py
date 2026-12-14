@@ -21,16 +21,6 @@ GROUPS = {
     "操作记录": ["操作记录"],
     "设置": ["扫描设置", "巡检与告警"],
 }
-STATE = {
-    "running": "运行中",
-    "starting": "启动中",
-    "paused": "已暂停",
-    "finished": "已完成",
-    "failed": "失败",
-    "control_failed": "控制失败",
-    "residual": "进程残留",
-    "stopped": "已停止",
-}
 
 
 def label(parent, text, fg=INK, size=10, bold=False, **kw):
@@ -115,7 +105,7 @@ def rail_button(parent, text, fn):
         parent,
         image=picture,
         compound="left",
-        text="   " + text,
+        text=text,
         anchor="w",
         command=fn,
         bg=RAIL,
@@ -124,7 +114,7 @@ def rail_button(parent, text, fn):
         activeforeground=INK,
         relief="flat",
         bd=0,
-        padx=13,
+        padx=10,
         pady=5,
         cursor="hand2",
         highlightthickness=0,
@@ -141,6 +131,8 @@ def rail_button(parent, text, fn):
 class Workspace:
     def shell(self):
         w = self.w
+        w.bind("<Control-Shift-E>", lambda e: self.ai.open())
+        w.bind("<Alt-Home>", lambda e: self.show(HOME))
         self.header = tile(w, PANEL, padx=16, pady=10)
         self.header.pack(fill="x")
         self.mark_image = ImageTk.PhotoImage(icon().resize((32, 32)))
@@ -150,7 +142,7 @@ class Workspace:
         self.stop_button = button(
             self.header, "停止执行", lambda: self.ai.safe(self.ai.stop), "Danger.TButton"
         )
-        self.nav = tile(w, RAIL, width=174)
+        self.nav = tile(w, RAIL, width=round(174 * self.ui_scale))
         self.nav.pack(side="left", fill="y")
         self.nav.pack_propagate(False)
         col = tile(self.nav, RAIL, padx=10, pady=10)
@@ -170,13 +162,14 @@ class Workspace:
                 add("执行与权限", lambda: self.ai.open())
             else:
                 add(group, lambda p=pages[0]: self.show(p))
-        self.top = ttk.Frame(w, padding=(20, 14, 20, 6))
+        self.top = ttk.Frame(w, padding=(20, 14, 20, 8))
         self.top.pack(fill="x")
         self.title = ttk.Label(self.top, font=(FONT, 16, "bold"))
         self.title.pack(side="left")
         self.go = button(self.top, "扫描磁盘", self.start, "Go.TButton")
         self.go.pack(side="right")
-        button(self.top, "扫描设置", lambda: self.show("扫描设置")).pack(side="right", padx=8)
+        self.scope_button = button(self.top, "扫描设置", lambda: self.show("扫描设置"))
+        self.scope_button.pack(side="right", padx=8)
         self.tabs = ttk.Frame(w, padding=(18, 0))
         self.tabs.pack(fill="x")
         self.tabs.configure(height=1)
@@ -190,6 +183,10 @@ class Workspace:
         self.show("AI 环境")
 
     def navigate(self, page):
+        if page == "扫描设置":
+            self.scope_button.pack_forget()
+        elif not self.scope_button.winfo_manager():
+            self.scope_button.pack(side="right", padx=8)
         group = next(k for k, v in GROUPS.items() if page in v)
         selected = "本地项目" if group == "AI 环境" and self.agent_tab == "项目" else group
         for name, b in self.rails.items():
@@ -213,7 +210,7 @@ class Workspace:
     def inbox(self):
         self.page = HOME
         self.title.configure(text=HOME)
-        self.subtitle.configure(text="本机容量每 30 秒更新   ·   选择盘符可调整扫描范围")
+        self.subtitle.configure(text="磁盘已用比例每 30 秒更新   ·   点击盘符调整扫描范围")
         for child in self.body.winfo_children():
             child.destroy()
         self.disks = tile(self.body, BG)
@@ -226,10 +223,8 @@ class Workspace:
             block.grid(row=0, column=i, sticky="nsew", padx=(0, 7 if i < len(self.drive) - 1 else 0))
             head = tile(block)
             head.pack(fill="x")
-            button(head, path[:2] + "  盘", lambda d=path: self.drive_scope(d), "On.TButton").pack(
-                side="left"
-            )
-            pct = label(head, "", INK, 11, True)
+            button(head, path[:2] + "  盘", lambda d=path: self.drive_scope(d)).pack(side="left")
+            pct = label(head, "", INK, 13, True)
             pct.pack(side="right")
             meter = tk.Canvas(block, bg=FIELD, height=6, width=1, highlightthickness=0)
             meter.pack(fill="x", pady=8)
@@ -287,7 +282,7 @@ class Workspace:
         ai = self.ai
         req = ai.pending()
         run = ai.run
-        state = STATE.get(run.state, run.state) if run else ""
+        state = ai.execution_label() if run else ""
         token = (req, ai.summary.get(), state, self.pick, ai.can_approve(req), id(self.inventory))
         if self.last_items == token:
             return
@@ -317,7 +312,9 @@ class Workspace:
                 run.r.task,
                 "本机执行",
                 [("任务", run.r.task), ("状态", state), ("文件", repr(run.r.file))],
-                "执行状态以本机进程核验结果为准。",
+                "停止尚未核实。请重试停止，并在执行与权限中检查活动记录。"
+                if run.state == "residual"
+                else "执行状态以本机进程核验结果为准。",
                 "执行控制",
                 ai.open,
             )
@@ -381,28 +378,61 @@ class Workspace:
                 self.pick = key
                 self.update_inbox()
 
-            b = tk.Button(
-                self.feed,
-                text=name + "\n" + desc[:26],
-                anchor="w",
-                justify="left",
-                command=choose,
-                bg=SELECT if k == self.pick else PANEL,
+            chosen = k == self.pick
+            bg = SELECT if chosen else PANEL
+            entry = tile(self.feed, bg, padx=12, pady=5)
+            entry.pack(fill="x", pady=1)
+            heading = tk.Button(
+                entry,
+                text=name,
                 fg=WARN if k == "request" else INK,
+                bg=bg,
                 activebackground=FIELD,
                 activeforeground=INK,
+                anchor="w",
+                padx=0,
+                pady=0,
+                font=(FONT, 10, "bold"),
                 relief="flat",
                 bd=0,
-                padx=10,
-                pady=5,
-                cursor="hand2",
+                highlightthickness=0,
+                command=choose,
             )
-            b.pack(fill="x", pady=1)
+            heading.pack(fill="x")
+            description = label(entry, desc if len(desc) < 31 else desc[:30] + "…", MUTED, 9)
+            description.pack(fill="x")
+            entry.configure(
+                takefocus=False, highlightthickness=1, highlightbackground=bg, highlightcolor=ACCENT
+            )
+
+            def paint(color, parts=(entry, heading, description)):
+                for part in parts:
+                    part.configure(bg=color)
+                parts[0].configure(highlightbackground=color)
+
+            for part in (entry, heading, description):
+                part.configure(cursor="hand2")
+                if part != heading:
+                    part.bind("<Button-1>", lambda e, fn=choose: fn())
+                part.bind("<Enter>", lambda e, fn=paint, base=bg: fn(FIELD if base == PANEL else base))
+                part.bind("<Leave>", lambda e, fn=paint, base=bg: fn(base))
+
+            def key_choose(event, fn=choose, idx=list(items).index(k)):
+                fn()
+                self.feed.winfo_children()[idx + 1].winfo_children()[0].focus_set()
+                return "break"
+
+            heading.bind("<FocusIn>", lambda e, box=entry: box.configure(highlightbackground=ACCENT))
+            heading.bind(
+                "<FocusOut>", lambda e, box=entry, color=bg: box.configure(highlightbackground=color)
+            )
+            heading.bind("<Return>", key_choose)
+            heading.bind("<space>", key_choose)
         _, _, title, fields, note, cta, fn = items[self.pick]
         area = self.inspector
         label(area, title, size=13, bold=True).pack(fill="x", pady=(0, 14))
         if self.pick == "request":
-            from tkinter.scrolledtext import ScrolledText
+            from .theme import text_view
 
             bar = tile(area)
             bar.pack(side="bottom", fill="x", pady=5)
@@ -414,8 +444,8 @@ class Workspace:
             button(bar, "权限详情", ai.open).pack(side="left")
             warning = label(area, note, WARN, wraplength=310)
             warning.pack(side="bottom", fill="x", pady=6)
-            view = ScrolledText(area, height=4, width=1, wrap="word", relief="flat", spacing3=6)
-            view.pack(fill="both", expand=True)
+            view = text_view(area, height=4, width=1, wrap="word", relief="flat", spacing3=6)
+
             view.insert("end", "\n".join(f"{key}    {value}" for key, value in fields))
             view.configure(state="disabled")
             return
@@ -432,10 +462,10 @@ class Workspace:
             fields[0] = ("当前磁盘", "、".join(chosen) or "未选择")
         for key, value in fields:
             line = tile(area)
-            line.pack(fill="x", pady=5)
+            line.pack(fill="x", pady=7)
             label(line, key, MUTED, width=10).pack(side="left")
             label(line, value, width=1).pack(fill="x", expand=True)
-        hint = label(area, note, WARN if req and self.pick == "request" else MUTED, wraplength=310)
+        hint = label(area, note, MUTED, wraplength=310)
         hint.pack(fill="x", pady=14)
         hint.bind("<Configure>", lambda e: hint.configure(wraplength=max(100, e.width - 4)))
         actions = tile(area)

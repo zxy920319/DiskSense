@@ -42,17 +42,32 @@ class Monitor:
         ttk.Label(host, textvariable=tip, width=1).pack(side="bottom", fill="x", before=canvas)
         colors = ["#494fa6", "#236b72", "#775496", "#765332", "#345d88", "#526181", "#326959", "#784569"]
 
+        selection = [0]
+        visible = []
+
+        def move(step):
+            if not visible:
+                return
+            canvas.itemconfigure("area", outline="", width=1)
+            selection[0] = (selection[0] + step) % len(visible)
+            tag, path, n = visible[selection[0]]
+            canvas.itemconfigure(tag + "-area", outline="white", width=2)
+            tip.set(f"{size(n)}  ·  {path}")
+
         def enter(p):
-            tip.set("点击进入目录，右键返回上层")
+            selection[0] = 0
+            tip.set("点击或按方向键选择，Enter 进入，退格返回")
             pos.append(p)
             draw()
 
         def back(*_):
             if len(pos) > 1:
+                selection[0] = 0
                 pos.pop()
                 draw()
 
         def draw(*_):
+            visible.clear()
             canvas.delete("all")
             if not pos:
                 return
@@ -101,7 +116,7 @@ class Monitor:
                     y + h - 1,
                     fill=colors[pairs.index(items[0]) % len(colors)] if path else "#50626d",
                     outline="",
-                    tags=tag,
+                    tags=(tag, "area", tag + "-area"),
                 )
                 if w > 74 and h > 44:
                     canvas.create_text(
@@ -116,9 +131,12 @@ class Monitor:
                     tag, "<Enter>", lambda e: tip.set((path or p + " / 未展开") + "  " + size(n))
                 )
                 if path:
+                    visible.append((tag, path, n))
                     canvas.tag_bind(tag, "<Button-1>", lambda e: enter(path))
 
             tile(pairs, 0, 0, canvas.winfo_width(), canvas.winfo_height())
+            if canvas.focus_get() == canvas:
+                move(0)
 
         def reset(*_):
             pos.clear()
@@ -128,6 +146,15 @@ class Monitor:
         crumb.pack(side="left", fill="x", expand=True, padx=8)
         canvas.bind("<Configure>", draw)
         canvas.bind("<Button-3>", back)
+        canvas.configure(takefocus=True)
+        for key, direction in [("Up", -1), ("Down", 1), ("Left", -1), ("Right", 1)]:
+            canvas.bind("<" + key + ">", lambda e, d=direction: move(d))
+        canvas.bind(
+            "<Return>", lambda e: enter(visible[selection[0] % len(visible)][1]) if visible else None
+        )
+        canvas.bind("<BackSpace>", back)
+        canvas.bind("<FocusIn>", lambda e: move(0))
+        canvas.bind("<FocusOut>", lambda e: canvas.itemconfigure("area", outline="", width=1))
         select.trace_add("write", reset)
         reset()
 
@@ -304,7 +331,7 @@ class Monitor:
                 pystray.MenuItem("按当前设置扫描", lambda: self.notifications.put("scan")),
                 pystray.MenuItem("退出", lambda: self.notifications.put("exit")),
             )
-            self.tray = pystray.Icon("Witchup Vault", icon(), "Witchup Vault", menu)
+            self.tray = pystray.Icon("Witchup Vault", icon(), self.ai.summary.get(), menu)
 
             def run():
                 try:

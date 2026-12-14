@@ -20,9 +20,10 @@ class Collaboration:
         self.online_until = 0
         self.next = 0
         self.summary = tk.StringVar(value="AI 关闭")
-        ttk.Button(app.header, textvariable=self.summary, command=self.open, style="On.TButton").pack(
-            side="right", padx=8
+        self.indicator = ttk.Button(
+            app.header, textvariable=self.summary, command=self.open, style="On.TButton"
         )
+        self.indicator.pack(side="right", padx=8)
         if not app.testing:
             app.w.after(500, self.tick)
 
@@ -46,6 +47,7 @@ class Collaboration:
         if self.window:
             self.window.deiconify()
             self.window.lift()
+            self.refresh()
             return
         from .sync import Audit
 
@@ -54,7 +56,8 @@ class Collaboration:
         w = self.window = tk.Toplevel(self.app.w)
         w.title("Witchup Vault · 本机协作与权限中心")
         w.geometry("880x590")
-        w.minsize(720, 460)
+        w.minsize(round(720 * self.app.ui_scale), round(460 * self.app.ui_scale))
+        w.bind("<Escape>", lambda event: w.withdraw())
         w.configure(bg=BG)
         w.protocol("WM_DELETE_WINDOW", w.withdraw)
         head = ttk.Frame(w, padding=(20, 16))
@@ -73,19 +76,44 @@ class Collaboration:
         self.control_bar.pack(side="bottom", fill="x")
         self.decision_bar = ttk.Frame(w, padding=(20, 6))
         self.decision_bar.pack(side="bottom", fill="x")
-        from tkinter.scrolledtext import ScrolledText
+        from .theme import text_view
 
-        self.details = ScrolledText(w, wrap="word", relief="flat", padx=18, pady=15, spacing3=5, height=6)
-        self.details.pack(fill="both", expand=True, padx=20)
+        self.details = text_view(
+            w, margin=20, wrap="word", relief="flat", padx=18, pady=15, spacing3=5, height=6
+        )
+
         self.details.tag_configure("section", foreground=ACCENT, font=(FONT, 11, "bold"), spacing1=8)
         self.actions_key = None
         self.refresh()
+
+    def paused(self):
+        return bool(
+            self.alive() and (self.run.local_paused or self.run.remote_paused or self.run.state == "paused")
+        )
+
+    def execution_label(self):
+        if not self.run:
+            return "无执行"
+        run = self.run
+        if run.state == "residual":
+            return "停止未确认"
+        if self.paused():
+            source = "本机" if run.local_paused else "Hub" if run.remote_paused else ""
+            return source + "已暂停" + (" · 控制失败" if run.state == "control_failed" else "")
+        return {
+            "running": "运行中",
+            "starting": "启动中",
+            "finished": "已完成",
+            "failed": "执行失败",
+            "control_failed": "控制失败",
+            "stopped": "已停止",
+        }.get(run.state, run.state)
 
     def controls_for(self, r):
         policy = self.policy
         run = self.run
         active = bool(self.alive())
-        paused = run and run.state == "paused"
+        paused = self.paused()
         saved = self.pairing.exists()
         allowed = self.can_approve(r)
         key = (
@@ -96,6 +124,7 @@ class Collaboration:
             r,
             active,
             paused,
+            bool(run and run.state == "residual"),
             bool(run and run.answer),
             bool(policy and policy.grants),
             allowed,
@@ -136,7 +165,8 @@ class Collaboration:
                         "Go.TButton" if not seconds else "TButton",
                     )
         if active:
-            add(controls, "恢复" if paused else "暂停", lambda: self.control(not paused))
+            if run.state != "residual":
+                add(controls, "恢复" if paused else "暂停", lambda: self.control(not paused))
             add(controls, "停止执行", self.stop, "Danger.TButton")
         if policy and policy.grants:
             add(controls, "撤销并停止", self.revoke, "Danger.TButton")
@@ -171,10 +201,11 @@ class Collaboration:
     def dialog(self, title, body):
         win = tk.Toplevel(self.window)
         win.title(title)
-        from tkinter.scrolledtext import ScrolledText
+        win.bind("<Escape>", lambda event: win.destroy())
+        from .theme import text_view
 
-        box = ScrolledText(win, wrap="word")
-        box.pack(expand=True, fill="both")
+        box = text_view(win, relief="flat", padx=16, pady=10, wrap="word")
+
         box.insert("end", body)
         box.configure(state="disabled")
 
@@ -281,12 +312,12 @@ class Collaboration:
                     self.run.event("failed")
                 raise
             if self.alive():
-                self.app.notify("Codex 已启动 · " + r.task)
+                self.app.message.set("Codex 已启动 · " + r.task)
 
     def control(self, pause):
         if self.alive():
-            self.run.remote_paused = False
             self.run.control(pause)
+            self.run.remote_paused = False
             self.run.local_paused = pause
 
     def stop(self):
@@ -319,13 +350,17 @@ class Collaboration:
         d = self.device
         r = self.pending()
         run = self.run
-        summary = f"执行 {'开启' if p and p.enabled else '关闭'} · {self.status} · 运行 {int(bool(self.alive()))} · 待批 {len(p.pending) if p else 0}"
-        if self.run and self.run.state in ("failed", "control_failed", "residual"):
-            summary += " · 执行异常"
-        if run and run.state == "paused":
-            summary += " · 已暂停"
+        status = self.execution_label() if run else ("AI 已启用" if p and p.enabled else "AI 关闭")
+        task = f" · {run.r.task[:16]}" if self.alive() else ""
+        summary = f"{self.status} · {status}{task} · 待批 {len(p.pending) if p else 0}"
+        if len(summary) > 56:
+            summary = f"{self.status} · {status} · 待批 {len(p.pending) if p else 0}"
         if self.summary.get() != summary:
             self.summary.set(summary)
+            problem = run and run.state in ("failed", "control_failed", "residual")
+            self.indicator.configure(
+                style="Danger.TButton" if problem else "Go.TButton" if r or self.alive() else "On.TButton"
+            )
         stop = self.app.stop_button
         if self.alive():
             if not stop.winfo_manager():
@@ -333,9 +368,9 @@ class Collaboration:
         else:
             stop.pack_forget()
         self.app.update_inbox()
-        if self.app.tray:
+        if self.app.tray and self.app.tray.title != summary:
             self.app.tray.title = summary
-        if not self.window:
+        if not self.window or self.window.state() == "withdrawn":
             return
         self.controls_for(r)
         try:
@@ -376,10 +411,14 @@ class Collaboration:
             lines.extend(
                 [
                     "",
-                    f"最近执行  ·  {a.actor} / {a.task} / {a.id}  PID {run.process.pid if run.process else '-'}  {run.state}",
+                    f"最近执行  ·  {a.actor} / {a.task} / {a.id}  PID {run.process.pid if run.process else '-'}  {self.execution_label()}",
                     f"{run.policy.device.origin} · {run.policy.project.root} · Codex · {a.file!r} · 无文件修改",
                 ]
             )
+        if run and run.state == "residual":
+            lines.append("还未确认进程退出。请重试停止，不要把该任务视为已结束。")
+        if run and run.state == "control_failed":
+            lines.append("控制请求未生效。请核对本机状态，本机暂停只能在此恢复。")
         if r:
             lines.extend(
                 [
@@ -391,7 +430,13 @@ class Collaboration:
             )
             lines.append("仅授权当前请求，限时授权不能跨任务复用。")
             if not self.can_approve(r):
-                lines.append("暂不可批准。仅支持在线、无其他执行时的单文件只读分析。")
+                lines.append(
+                    "当前动作不受支持，只能拒绝。"
+                    if r.action != "read"
+                    else "已有执行，请等待结束或停止。"
+                    if self.alive()
+                    else "需要有效的在线确认。请检查连接和请求期限。"
+                )
         body = "\n".join(lines)
         if body != getattr(self, "last", None):
             self.details.configure(state="normal")

@@ -1,3 +1,4 @@
+from .theme import MUTED, WARN
 import os
 import time
 import webbrowser
@@ -130,7 +131,6 @@ class Actions:
         choice.set("记住决定")
         choice.pack(side="right", padx=7)
         choice.bind("<<ComboboxSelected>>", lambda _: self.decision(choice.get()))
-        from .theme import WARN
 
         self.warning = ttk.Label(
             bar, foreground=WARN, wraplength=550, font=("Microsoft YaHei UI", 10, "bold")
@@ -139,7 +139,7 @@ class Actions:
 
     def describe(self, r):
         if not r or not r[2]:
-            self.warning.configure(text="选择具体项目查看后果与操作。")
+            self.warning.configure(text="选择项目可查看影响和处理方式。", foreground=MUTED)
             self.next_btn.configure(state="disabled")
             return ""
         p = r[2]
@@ -154,7 +154,7 @@ class Actions:
             )
         if sub(p, W) and not workshop(p):
             item.update(action="git")
-        self.warning.configure(text=item["danger"])
+        self.warning.configure(text=item["danger"], foreground=WARN)
         action = item["action"]
         self.next_btn.configure(text="永久保护" if action == "protect" else ROUTES[action], state="normal")
         memory = self.mem.get(key(p), {})

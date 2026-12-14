@@ -1,8 +1,12 @@
 <img src="assets/witchup-vault.svg" alt="Witchup Vault" height="76">
 
-# Witchup Vault v0.0.7
+# Witchup Vault v0.0.8
 
 [English](README.en.md) · [MIT](LICENSE)
+
+## 桌面工作台
+
+按 F1 查看快捷键。Alt+Home 返回设备收件箱，Ctrl+Shift+E 打开执行与权限。表格支持 Ctrl+F 筛选与 Esc 清空。空间地图支持方向键选择、Enter 进入和退格返回。顶部展示当前任务与连接状态，离线时仍可在本机停止。Hub 无法恢复本机主动暂停的任务。
 
 ## 本机 AI 协作预览
 

@@ -279,8 +279,12 @@ class ReportViews:
             ttk.Button(bar, text="发送以下统计并分析", command=self.analyze_stats, style="Go.TButton").pack(
                 side="left", padx=10
             )
-            self.text = tk.Text(self.body, wrap="word", relief="flat", bg=PANEL, fg=INK, padx=15, pady=12)
-            self.text.pack(fill="both", expand=True, pady=10)
+            from .theme import text_view
+
+            self.text = text_view(
+                self.body, gap=10, wrap="word", relief="flat", bg=PANEL, fg=INK, padx=15, pady=12
+            )
+
             self.text.insert(
                 "end", self.ai_text + "\n\n输入统计\n" + json.dumps(stats(d), ensure_ascii=False, indent=2)
             )

@@ -110,3 +110,57 @@ class WorkspaceTest(unittest.TestCase):
             ai.review(req, 0)
         ai.refresh()
         self.assertFalse(ai.decision_bar.winfo_children())
+
+    def test_control_visibility(self):
+        ui = self.ui
+        ai = ui.ai
+        ai.open()
+        run = SimpleNamespace(
+            process=SimpleNamespace(pid=99, poll=lambda: None),
+            r=SimpleNamespace(id="one", task="test", file="readme.md", actor="tester"),
+            policy=SimpleNamespace(
+                device=SimpleNamespace(origin="https://example.invalid"),
+                project=SimpleNamespace(root=self.root),
+            ),
+            state="control_failed",
+            local_paused=True,
+            remote_paused=False,
+            answer="",
+        )
+        ai.run = run
+        ai.status = "离线"
+        for page in [HOME, *ui.primary, *hub.TOOLS]:
+            ui.show(page)
+            ai.refresh()
+            self.window.update()
+            self.assertTrue(ui.stop_button.winfo_ismapped(), page)
+            self.assertIn("本机已暂停", ai.summary.get())
+            self.assertIn("恢复", [b.cget("text") for b in ai.control_bar.winfo_children()])
+        run.state = "residual"
+        ai.refresh()
+        self.assertIn("停止未确认", ai.summary.get())
+        self.assertNotIn("恢复", [b.cget("text") for b in ai.control_bar.winfo_children()])
+        run.state = "stopped"
+        run.process.poll = lambda: 0
+        ai.refresh()
+        self.assertFalse(ui.stop_button.winfo_manager())
+        self.assertIn("已停止", ai.summary.get())
+
+    def test_keyboard_and_filters(self):
+        ui = self.ui
+        ui.show("操作记录")
+        for child in ui.body.winfo_children():
+            child.destroy()
+        rows = [([str(i)], "test", "", None, {}) for i in range(2500)]
+        ui.table([("编号", 120)], rows)
+        self.window.update()
+        ui.focus_filter(None)
+        ui.filter_entry.insert(0, "2301")
+        self.window.after(300, self.window.quit)
+        self.window.mainloop()
+        self.assertEqual(ui.tree.get_children(), ("2301",))
+        ui.filter_entry.delete(0, "end")
+        self.window.update()
+        ui.show(HOME)
+        self.window.update()
+        self.assertEqual(ui.page, HOME)

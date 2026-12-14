@@ -1,6 +1,6 @@
 <img src="assets/witchup-vault.svg" alt="Witchup Vault" height="76">
 
-# Witchup Vault v0.0.7
+# Witchup Vault v0.0.8
 
 [简体中文](README.md) · [MIT](LICENSE) · [Third-party notices](THIRD_PARTY.md)
 
