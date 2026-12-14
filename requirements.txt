@@ -4,3 +4,4 @@ pystray==0.19.5
 pillow==13.0.0
 six==1.17.0
 PyYAML==6.0.4
+pywin32==312
