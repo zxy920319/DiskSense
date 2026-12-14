@@ -14,54 +14,27 @@ from .advice import workshop
 from .core import load, save, scan, stats
 from .engine import safe
 from .report_ui import ReportViews
-from .theme import BG, INK, MUTED, TEAL
+from .theme import FIELD, INK, MUTED, TEAL, PANEL, WARN
 
 
 class Desktop(Actions, ReportViews):
     def __init__(self, w):
         self.w = w
-        w.title("Witchup Vault v0.0.6 · Windows 磁盘管理")
+        from .theme import install
+
+        w.title("Witchup Vault · 本机设备与 AI 协作")
         w.geometry("1200x790")
         w.minsize(910, 640)
-        w.configure(bg=BG)
-        w.option_add("*Font", ("Microsoft YaHei UI", 10))
-        st = ttk.Style()
-        st.theme_use("clam")
-        st.configure(".", font=("Microsoft YaHei UI", 10), foreground=INK, background=BG)
-        st.configure("Treeview", background="white", fieldbackground="white", rowheight=31, borderwidth=0)
-        st.map("Treeview", background=[("selected", "#ccebe5")], foreground=[("selected", INK)])
-        st.configure(
-            "Treeview.Heading",
-            font=("Microsoft YaHei UI", 10, "bold"),
-            padding=6,
-            background="#e4edf0",
-            borderwidth=0,
-        )
-        st.configure("TButton", padding=(11, 6), background="white", borderwidth=0)
-        st.map("TButton", background=[("active", "#d5e9e7")])
-        st.configure("Go.TButton", background=TEAL, foreground="white")
-        st.map("Go.TButton", background=[("active", "#0e6358"), ("disabled", "#72888b")])
+        install(w)
         self.jobs = queue.Queue()
         self.busy = False
         self.cancel = threading.Event()
         self.snapshot = load("latest.json", {})
         self.page = "空间总览"
-        self.pagebuttons = {}
         self.session_scan = False
         self.a = load("settings.json", {})
         self.fresh = False
-        self.nav = tk.Frame(w, bg=INK, width=164)
-        self.nav.pack(side="left", fill="y")
-        self.nav.pack_propagate(False)
-        from .widgets import brand
-        from PIL.ImageTk import PhotoImage
-
-        self.wordmark = PhotoImage(brand().resize((134, 56)))
-        tk.Label(self.nav, image=self.wordmark, bg="white", pady=0).pack(fill="x")
-        tk.Label(
-            self.nav, text="WINDOWS   /   0.0.6", bg=INK, fg="#8bdccc", font=("Segoe UI", 9, "bold")
-        ).pack(anchor="w", padx=20, pady=(5, 12))
-        for label in (
+        self.primary = [
             "空间总览",
             "AI 环境",
             "目录与小文件",
@@ -75,49 +48,19 @@ class Desktop(Actions, ReportViews):
             "工作流依赖",
             "本地 AI",
             "扫描设置",
-        ):
-            b = tk.Button(
-                self.nav,
-                text=label,
-                anchor="w",
-                bg=INK,
-                fg="#dae9ec",
-                activebackground=TEAL,
-                activeforeground="white",
-                relief="flat",
-                bd=0,
-                padx=19,
-                pady=4,
-                command=lambda x=label: self.show(x),
-                cursor="hand2",
-            )
-            b.pack(fill="x")
-            self.pagebuttons[label] = b
+        ]
         self.message = tk.StringVar(
             value="已加载上次快照，操作前请重新扫描。"
             if self.snapshot
-            else "请选择范围。默认 C 盘，模型库可跨盘。"
+            else "尚未扫描 · 选择扫描范围后可开始分析。"
         )
         bottom = ttk.Frame(w, padding=(16, 8))
         bottom.pack(side="bottom", fill="x")
         self.pbar = ttk.Progressbar(bottom, length=92, mode="indeterminate")
-        self.pbar.pack(side="right")
-        ttk.Label(bottom, textvariable=self.message, foreground=MUTED).pack(
-            side="left", fill="x", expand=True
-        )
-        self.top = ttk.Frame(w, padding=(20, 15, 20, 8))
-        self.top.pack(fill="x")
-        self.title = ttk.Label(self.top, font=("Microsoft YaHei UI", 18, "bold"))
-        self.title.pack(side="left")
-        self.go = ttk.Button(self.top, text="扫描磁盘", style="Go.TButton", command=self.start)
-        self.go.pack(side="right")
-        ttk.Button(self.top, text="范围设置", command=lambda: self.show("扫描设置")).pack(
-            side="right", padx=10
-        )
-        self.subtitle = ttk.Label(w, foreground=MUTED, padding=(20, 0))
-        self.subtitle.pack(fill="x")
-        self.body = ttk.Frame(w, padding=(20, 10))
-        self.body.pack(fill="both", expand=True)
+
+        self.status_label = ttk.Label(bottom, textvariable=self.message, foreground=MUTED)
+        self.status_label.pack(side="left", fill="x", expand=True)
+        self.shell()
         self.drive = {d: tk.BooleanVar(value=d == "C:\\") for d in Studio.drives()}
         self.extra = []
         self.opts = {
@@ -134,7 +77,6 @@ class Desktop(Actions, ReportViews):
         self.ai_text = (
             "仅发送汇总数字至本机回环地址。不会发送文件名、路径、提示词历史或对话。模型只提供建议。"
         )
-        self.show(self.page if self.snapshot else "扫描设置")
         self.poll()
 
     def worker(self, func, done, scan=False):
@@ -143,6 +85,7 @@ class Desktop(Actions, ReportViews):
         self.busy = True
         self.session_scan = scan
         self.cancel.clear()
+        self.pbar.pack(side="right", before=self.status_label)
         self.pbar.start()
         self.go.configure(text="取消扫描" if scan else "处理中", state="normal" if scan else "disabled")
 
@@ -163,6 +106,7 @@ class Desktop(Actions, ReportViews):
             self.busy = False
             self.session_scan = False
             self.pbar.stop()
+            self.pbar.pack_forget()
             self.go.configure(state="normal", text="扫描磁盘")
             if k == "err":
                 self.message.set(v[:90])
@@ -195,7 +139,7 @@ class Desktop(Actions, ReportViews):
         def done(data):
             self.snapshot = data
             self.fresh = True
-            self.ai_text = "已刷新。可发送下列统计至本机模型。"
+            self.ai_text = "仅向本机模型发送下方汇总数字，不发送路径或会话内容。"
             self.message.set("扫描完成。选择一行查看证据，双击查看处理入口。")
             self.show("空间总览")
 
@@ -217,10 +161,13 @@ class Desktop(Actions, ReportViews):
 
     def settings(self):
         b = self.body
+        self.subtitle.configure(text="盘符和额外目录决定文件扫描范围。模型库与 Codex 会话独立选择。")
         top = ttk.Frame(b)
         top.pack(fill="x")
-        for d, v in self.drive.items():
-            ttk.Checkbutton(top, text=d, variable=v).pack(side="left", padx=6)
+        for i, (d, v) in enumerate(self.drive.items()):
+            ttk.Checkbutton(top, text=d, variable=v).grid(row=i // 9, column=i % 9, padx=5)
+        top = ttk.Frame(b)
+        top.pack(fill="x")
         for k, t in [("session", "Codex 会话"), ("models", "跨盘模型库"), ("hash_models", "模型查重")]:
             ttk.Checkbutton(top, text=t, variable=self.opts[k]).pack(side="left", padx=10)
         bar = ttk.Frame(b)
@@ -235,20 +182,20 @@ class Desktop(Actions, ReportViews):
             width=6,
             values=["0", "1", "4", "16", "64", "100", "512"],
         ).pack(side="left", padx=8)
-        ttk.Label(bar, text="MiB   ·   0 包含所有非空文件，扫描和临时索引可能较大。").pack(side="left")
+        ttk.Label(bar, text="MiB · 0 包含所有非空文件，索引可能较大。").pack(side="left")
         ttk.Checkbutton(
             b,
-            text="每日首次扫模型时更新公开目录（Hugging Face 的 Wan-AI、Qwen、BFL、StabilityAI、Lightricks，不发送本机清单）",
+            text="每天首次扫描时从 Hugging Face 更新公开模型目录，不发送本机清单",
             variable=self.opts["online"],
         ).pack(anchor="w")
 
         def paths(title, values, h):
             group = ttk.Frame(b)
-            group.pack(fill="x", pady=4)
+            group.pack(fill="both", expand=True, pady=2)
             head = ttk.Frame(group)
             head.pack(fill="x")
             ttk.Label(head, text=title, font=("Microsoft YaHei UI", 10, "bold")).pack(side="left")
-            box = tk.Listbox(group, height=h, exportselection=False, relief="flat", bg="white", fg=INK)
+            box = tk.Listbox(group, height=h, exportselection=False, relief="flat", bg=PANEL, fg=INK)
 
             def refresh():
                 box.delete(0, "end")
@@ -271,14 +218,14 @@ class Desktop(Actions, ReportViews):
             scroll = ttk.Scrollbar(group, command=box.yview)
             scroll.pack(side="right", fill="y")
             box.configure(yscrollcommand=scroll.set)
-            box.pack(fill="x", pady=3)
+            box.pack(fill="both", expand=True, pady=2)
             refresh()
 
-        paths("额外目录   /   可取消盘符，只扫描指定文件夹", self.extra, 2)
-        paths("模型库   /   不受上方盘符限制", self.roots, 5)
-        paths("ComfyUI 工作流   /   JSON 与 API 格式", self.flows, 2)
+        paths("额外目录   /   可取消盘符，只扫描指定文件夹", self.extra, 1)
+        paths("模型库   /   不受上方盘符限制", self.roots, 1)
+        paths("ComfyUI 工作流   /   JSON 与 API 格式", self.flows, 1)
         bottom = ttk.Frame(b)
-        bottom.pack(fill="x", pady=6)
+        bottom.pack(side="bottom", fill="x", pady=3)
         ttk.Button(bottom, text="记住目录", command=self.saveopts).pack(side="left")
         ttk.Button(bottom, text="导入模型对照表", command=self.catalog).pack(side="left", padx=8)
         ttk.Label(bottom, text="重新扫描时自动读取目录与对照表。").pack(side="left")
@@ -298,28 +245,28 @@ class Desktop(Actions, ReportViews):
 
     def info(self, text):
         ttk.Label(
-            self.body, text=text, foreground=MUTED, wraplength=max(720, self.w.winfo_width() - 250)
+            self.body, text=text, foreground=MUTED, wraplength=max(490, self.w.winfo_width() - 250)
         ).pack(fill="x", pady=(0, 7))
 
     def cards(self, metrics):
         f = ttk.Frame(self.body)
-        f.pack(fill="x", pady=(0, 12))
+        f.pack(fill="x", pady=(0, 6))
         for j, (k, v) in enumerate(metrics):
-            c = tk.Frame(f, bg="white", padx=13, pady=10)
+            c = tk.Frame(f, bg=PANEL, padx=13, pady=6)
             c.grid(row=0, column=j, sticky="nsew", padx=(0, 8))
             f.columnconfigure(j, weight=1, uniform="cards")
-            tk.Label(c, text=k, fg=MUTED, bg="white").pack(anchor="w")
-            tk.Label(c, text=v, bg="white", fg=TEAL, font=("Segoe UI", 16, "bold")).pack(anchor="w")
+            tk.Label(c, text=k, fg=MUTED, bg=PANEL).pack(anchor="w")
+            tk.Label(c, text=v, bg=PANEL, fg=TEAL, font=("Segoe UI", 16, "bold")).pack(anchor="w")
 
     def table(self, fields, rows, actions=()):
         """Rows contain display, detail, path, item, optional numeric keys."""
-        risk = self.page != "AI 环境" and self.page in getattr(self, "primary", self.pagebuttons)
+        risk = self.page != "AI 环境" and self.page in self.primary
         self.risk_bar(risk)
         bar = ttk.Frame(self.body)
         bar.pack(fill="x", pady=(0, 7))
         ttk.Label(bar, text="筛选  ").pack(side="left")
         q = tk.StringVar()
-        ttk.Entry(bar, textvariable=q, width=19).pack(side="left", fill="x", expand=True)
+        ttk.Entry(bar, textvariable=q, width=8).pack(side="left", fill="x", expand=True)
         count = ttk.Label(bar)
         count.pack(side="left", padx=8)
         for title, fn in actions:
@@ -337,16 +284,14 @@ class Desktop(Actions, ReportViews):
         h.pack(side="bottom", fill="x")
         tree.configure(yscrollcommand=sb.set, xscrollcommand=h.set)
         tree.pack(fill="both", expand=True)
-        detail = tk.Text(
-            self.body, height=5, bg="#e4edf0", relief="flat", fg=INK, wrap="word", padx=10, pady=6
-        )
-        detail.pack(fill="x", pady=(8, 0))
+        detail = tk.Text(self.body, height=2, bg=FIELD, relief="flat", fg=INK, wrap="word", padx=10, pady=6)
+        detail.pack(side="bottom", before=area, fill="x", pady=(6, 0))
 
         def explain(text):
             detail.config(state="normal")
             detail.delete("1.0", "end")
-            detail.tag_configure("estimate", foreground="#945700")
-            detail.tag_configure("measured", foreground="#006650")
+            detail.tag_configure("estimate", foreground=WARN)
+            detail.tag_configure("measured", foreground=TEAL)
             for line in text.splitlines(True):
                 detail.insert(
                     "end",
@@ -370,7 +315,7 @@ class Desktop(Actions, ReportViews):
         if self.page != "AI 环境":
             tree.bind("<Double-1>", lambda e: self.guarded() if risk else self.locate())
         state = [None, False]
-        tree.tag_configure("alt", background="#f6fafb")
+        tree.tag_configure("alt", background=FIELD)
 
         def fill():
             self.searchjob = None
@@ -446,7 +391,7 @@ class Desktop(Actions, ReportViews):
             return messagebox.showinfo("无法定位", "路径已变化、受保护或不可访问。")
         subprocess.Popen([str(controls.SYSTEM.parent / "explorer.exe"), "/select,", str(p)])
 
-    def ai(self):
+    def analyze_stats(self):
         backend = self.backend.get()
         v = stats(self.snapshot)
 
@@ -548,5 +493,7 @@ class Desktop(Actions, ReportViews):
 
 if __name__ == "__main__":
     root = tk.Tk()
-    Desktop(root)
+    from .hub import WitchupVault
+
+    WitchupVault(root)
     root.mainloop()

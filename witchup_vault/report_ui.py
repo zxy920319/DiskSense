@@ -6,7 +6,7 @@ from tkinter import ttk
 from . import advice, ops, report
 from .core import stats
 from .engine import date, key, size, sub
-from .theme import INK, MUTED, TEAL, number, stamp
+from .theme import PANEL, INK, MUTED, TEAL, number, stamp
 
 
 class ReportViews:
@@ -17,9 +17,7 @@ class ReportViews:
         for c in self.body.winfo_children():
             c.destroy()
         self.page = page
-        self.title.configure(text=page)
-        for k, b in self.pagebuttons.items():
-            b.configure(bg=TEAL if k == page else INK)
+        self.title.configure(text="本机统计分析" if page == "本地 AI" else page)
         if page == "AI 环境":
             self.draw_agents()
             if not self.testing and not self.busy:
@@ -30,7 +28,11 @@ class ReportViews:
         if page == "扫描设置":
             return self.settings()
         if not d:
-            return self.info("暂无记录，点击右上角开始扫描。")
+            self.info("尚无扫描快照。确认磁盘和模块后开始扫描，结果会保存在本机。")
+            ttk.Button(self.body, text="选择扫描范围", command=lambda: self.show("扫描设置")).pack(
+                anchor="w", pady=8
+            )
+            return
         self.mem = ops.preferences()
         disks = d["disks"]
         a = d.get("model") or {}
@@ -264,9 +266,7 @@ class ReportViews:
                 for file, typ, name in a["missing"]:
                     add([name, file, "未匹配 · " + str(typ)], "在扫描范围未能按文件名匹配。")
         elif page == "本地 AI":
-            self.info(
-                "仅连接 127.0.0.1。自动模式优先 Ollama，再尝试本机 OpenAI 兼容接口。建议不执行任何操作。"
-            )
+            self.info("仅连接 127.0.0.1。优先使用 Ollama，其次为本机 OpenAI 兼容接口。分析结果仅供参考。")
             bar = ttk.Frame(self.body)
             bar.pack(fill="x")
             ttk.Combobox(
@@ -276,10 +276,10 @@ class ReportViews:
                 textvariable=self.backend,
                 width=20,
             ).pack(side="left")
-            ttk.Button(bar, text="发送以下统计并分析", command=self.ai, style="Go.TButton").pack(
+            ttk.Button(bar, text="发送以下统计并分析", command=self.analyze_stats, style="Go.TButton").pack(
                 side="left", padx=10
             )
-            self.text = tk.Text(self.body, wrap="word", relief="flat", bg="white", fg=INK, padx=15, pady=12)
+            self.text = tk.Text(self.body, wrap="word", relief="flat", bg=PANEL, fg=INK, padx=15, pady=12)
             self.text.pack(fill="both", expand=True, pady=10)
             self.text.insert(
                 "end", self.ai_text + "\n\n输入统计\n" + json.dumps(stats(d), ensure_ascii=False, indent=2)
@@ -299,7 +299,7 @@ class ReportViews:
         ttk.Combobox(f, textvariable=sel, state="readonly", values=list(history), width=16).pack(
             side="left", padx=(0, 8)
         )
-        chart = tk.Canvas(f, height=108, bg="white", highlightthickness=0)
+        chart = tk.Canvas(f, height=108, bg=PANEL, highlightthickness=0)
         chart.pack(side="left", fill="x", expand=True)
 
         def draw(*_):

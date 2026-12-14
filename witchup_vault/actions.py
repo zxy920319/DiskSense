@@ -38,7 +38,7 @@ class Actions:
         ):
             ops.remember_choice(path, choice)
             self.show(self.page)
-            self.message.set("已保存，可在管理中心的保护规则中查看或撤销。")
+            self.message.set("已保存，可在清理与恢复的保护规则中查看或撤销。")
 
     def guarded(self):
         r = self.selected()
@@ -130,8 +130,10 @@ class Actions:
         choice.set("记住决定")
         choice.pack(side="right", padx=7)
         choice.bind("<<ComboboxSelected>>", lambda _: self.decision(choice.get()))
+        from .theme import WARN
+
         self.warning = ttk.Label(
-            bar, foreground="#ac3529", wraplength=550, font=("Microsoft YaHei UI", 10, "bold")
+            bar, foreground=WARN, wraplength=550, font=("Microsoft YaHei UI", 10, "bold")
         )
         self.warning.pack(side="left", fill="x", expand=True)
 

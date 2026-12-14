@@ -1,3 +1,4 @@
+from .theme import BG, FONT, MUTED, ACCENT
 import queue
 import threading
 import time
@@ -19,7 +20,9 @@ class Collaboration:
         self.online_until = 0
         self.next = 0
         self.summary = tk.StringVar(value="AI 关闭")
-        ttk.Button(app.top, textvariable=self.summary, command=self.open).pack(side="right")
+        ttk.Button(app.header, textvariable=self.summary, command=self.open, style="On.TButton").pack(
+            side="right", padx=8
+        )
         if not app.testing:
             app.w.after(500, self.tick)
 
@@ -35,7 +38,7 @@ class Collaboration:
                 str(e)
                 if isinstance(e, (ValueError, RuntimeError, PermissionError))
                 else "操作失败，请检查本机环境与连接",
-                parent=self.window,
+                parent=self.window if self.window and self.window.winfo_viewable() else self.app.w,
             )
         self.refresh()
 
@@ -50,52 +53,120 @@ class Collaboration:
             self.audit = Audit()
         w = self.window = tk.Toplevel(self.app.w)
         w.title("Witchup Vault · 本机协作与权限中心")
-        w.geometry("920x660")
+        w.geometry("880x590")
+        w.minsize(720, 460)
+        w.configure(bg=BG)
         w.protocol("WM_DELETE_WINDOW", w.withdraw)
-        ttk.Label(w, textvariable=self.summary, padding=10).pack(anchor="w")
-
-        def row(items):
-            bar = ttk.Frame(w, padding=5)
-            bar.pack(fill="x")
-            for title, fn in items:
-                ttk.Button(bar, text=title, command=lambda f=fn: self.safe(f)).pack(side="left", padx=3)
-
-        row(
-            [
-                ("配对 Hub", self.pair),
-                ("恢复连接", self.restore),
-                ("选择可信仓库", self.bind),
-                ("启用 Codex", self.enable),
-                ("撤权并解绑", self.disconnect),
-                ("活动记录", self.history),
-            ]
-        )
-        self.details = tk.Text(w, wrap="word", padx=14, pady=12, font=("Microsoft YaHei UI", 10))
-        self.details.pack(fill="both", expand=True, padx=10)
-        row(
-            [
-                ("拒绝", lambda: self.decide(None)),
-                ("仅本次", lambda: self.decide(0)),
-                ("5 分钟", lambda: self.decide(300)),
-                ("15 分钟", lambda: self.decide(900)),
-                ("撤销并停止", self.revoke),
-            ]
-        )
-        row(
-            [
-                ("暂停", lambda: self.control(True)),
-                ("恢复", lambda: self.control(False)),
-                ("停止", self.stop),
-                ("查看本机结果", self.answer),
-            ]
-        )
+        head = ttk.Frame(w, padding=(20, 16))
+        head.pack(fill="x")
+        ttk.Label(head, text="执行与权限", font=(FONT, 16, "bold")).pack(side="left")
+        ttk.Label(head, textvariable=self.summary, foreground=ACCENT).pack(side="right")
+        self.connect_bar = ttk.Frame(w, padding=(20, 0, 20, 12))
+        self.connect_bar.pack(fill="x")
         ttk.Label(
             w,
-            text="仅回传设备与项目标识、Agent 可用性、任务和执行编号、状态与时间。不向 Hub 上传文件、路径或结果。自启见管理中心 → 巡检与告警。",
-            wraplength=850,
-            padding=8,
-        ).pack()
+            text="仅向 Hub 回传必要标识、Agent 可用性、状态与时间。文件和提示词经批准后发送至 Codex 模型服务。",
+            foreground=MUTED,
+            wraplength=665,
+        ).pack(side="bottom", fill="x", padx=20, pady=12)
+        self.control_bar = ttk.Frame(w, padding=(20, 6))
+        self.control_bar.pack(side="bottom", fill="x")
+        self.decision_bar = ttk.Frame(w, padding=(20, 6))
+        self.decision_bar.pack(side="bottom", fill="x")
+        from tkinter.scrolledtext import ScrolledText
+
+        self.details = ScrolledText(w, wrap="word", relief="flat", padx=18, pady=15, spacing3=5, height=6)
+        self.details.pack(fill="both", expand=True, padx=20)
+        self.details.tag_configure("section", foreground=ACCENT, font=(FONT, 11, "bold"), spacing1=8)
+        self.actions_key = None
         self.refresh()
+
+    def controls_for(self, r):
+        policy = self.policy
+        run = self.run
+        active = bool(self.alive())
+        paused = run and run.state == "paused"
+        saved = self.pairing.exists()
+        allowed = self.can_approve(r)
+        key = (
+            bool(self.device),
+            saved,
+            bool(policy),
+            bool(policy and policy.enabled),
+            r,
+            active,
+            paused,
+            bool(run and run.answer),
+            bool(policy and policy.grants),
+            allowed,
+        )
+        if self.actions_key == key:
+            return
+        self.actions_key = key
+        top, approval, controls = self.connect_bar, self.decision_bar, self.control_bar
+        for bar in (top, approval, controls):
+            for child in bar.winfo_children():
+                child.destroy()
+
+        def add(bar, name, fn, style="TButton"):
+            ttk.Button(bar, text=name, command=lambda: self.safe(fn), style=style).pack(
+                side="left", padx=(0, 7)
+            )
+
+        if not self.device:
+            if saved:
+                add(top, "恢复连接", self.restore, "Go.TButton")
+            else:
+                add(top, "配对 Hub", self.pair, "Go.TButton")
+        elif not policy:
+            add(top, "选择可信仓库", self.bind, "Go.TButton")
+        elif not policy.enabled:
+            add(top, "启用 Codex", self.enable, "Go.TButton")
+        add(top, "AI 活动记录", self.history)
+        if self.device or saved:
+            add(top, "撤权并解绑", self.confirm_disconnect, "Danger.TButton")
+        if r:
+            add(approval, "拒绝", lambda: self.review(r, None))
+            if allowed:
+                for text, seconds in [("仅本次", 0), ("限时 5 分钟", 300), ("限时 15 分钟", 900)]:
+                    add(
+                        approval,
+                        text,
+                        lambda t=seconds: self.review(r, t),
+                        "Go.TButton" if not seconds else "TButton",
+                    )
+        if active:
+            add(controls, "恢复" if paused else "暂停", lambda: self.control(not paused))
+            add(controls, "停止执行", self.stop, "Danger.TButton")
+        if policy and policy.grants:
+            add(controls, "撤销并停止", self.revoke, "Danger.TButton")
+        if run and run.answer:
+            add(controls, "查看本机结果", self.answer)
+
+    def can_approve(self, r):
+        return bool(
+            r
+            and r.action == "read"
+            and not self.alive()
+            and self.status == "在线"
+            and self.policy
+            and self.policy.enabled
+            and time.monotonic() < self.online_until
+            and time.time() < r.expires
+        )
+
+    def review(self, request, seconds):
+        if request != self.pending():
+            raise ValueError("请求已变化，请重新核对。")
+        self.decide(seconds)
+
+    def confirm_disconnect(self):
+        if messagebox.askyesno(
+            "撤权并解绑",
+            "停止本机执行，拒绝待处理请求并删除保存的配对？未同步记录将仅保留在本机。",
+            parent=self.window,
+        ):
+            self.disconnect()
 
     def dialog(self, title, body):
         win = tk.Toplevel(self.window)
@@ -143,7 +214,7 @@ class Collaboration:
             "确认配对",
             f"{d.origin}\n本机 {d.name} · {d.id}\n仅配对，不授权执行。请输入一次性配对码",
             show="*",
-            parent=self.window,
+            parent=self.window if self.window and self.window.winfo_viewable() else self.app.w,
         )
         if not code:
             return
@@ -153,7 +224,7 @@ class Collaboration:
         if messagebox.askyesno(
             "记住设备",
             "使用 Windows 用户加密保存配对，以便重启后手动恢复并补报？不保存执行授权。",
-            parent=self.window,
+            parent=self.window if self.window and self.window.winfo_viewable() else self.app.w,
         ):
             d.remember(self.pairing)
 
@@ -163,7 +234,10 @@ class Collaboration:
         key = simpledialog.askstring("项目", "Hub 项目标识", parent=self.window)
         if not key:
             return
-        path = filedialog.askdirectory(parent=self.window, mustexist=True)
+        path = filedialog.askdirectory(
+            parent=self.window if self.window and self.window.winfo_viewable() else self.app.w,
+            mustexist=True,
+        )
         if path:
             self.policy = Permissions(self.device, Project.select(key, path), self.audit)
 
@@ -188,7 +262,7 @@ class Collaboration:
             if not messagebox.askyesno(
                 "确认本次分析",
                 f"{r.actor} · {r.task}\n{self.policy.project.root}\n{r.file!r}\n文件全文和任务提示将发送至已有 Codex 模型服务。请确认不含敏感数据。",
-                parent=self.window,
+                parent=self.window if self.window and self.window.winfo_viewable() else self.app.w,
             ):
                 return
             if self.pending() != r:
@@ -243,22 +317,36 @@ class Collaboration:
         d = self.device
         r = self.pending()
         run = self.run
-        summary = f"AI {'开启' if p and p.enabled else '关闭'} · {self.status} · 运行 {int(bool(self.alive()))} · 待批 {len(p.pending) if p else 0}"
+        summary = f"执行 {'开启' if p and p.enabled else '关闭'} · {self.status} · 运行 {int(bool(self.alive()))} · 待批 {len(p.pending) if p else 0}"
         if self.run and self.run.state in ("failed", "control_failed", "residual"):
             summary += " · 执行异常"
-        self.summary.set(summary)
+        if run and run.state == "paused":
+            summary += " · 已暂停"
+        if self.summary.get() != summary:
+            self.summary.set(summary)
+        stop = self.app.stop_button
+        if self.alive():
+            if not stop.winfo_manager():
+                stop.pack(side="right")
+        else:
+            stop.pack_forget()
+        self.app.update_inbox()
         if self.app.tray:
             self.app.tray.title = summary
         if not self.window:
             return
+        self.controls_for(r)
         try:
             agent = str(codex())
         except ValueError as e:
             agent = str(e)
         lines = [
-            f"Codex  ·  {agent}",
+            "设备连接",
             f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "尚未连接 Hub，恢复连接后需重新授权。",
         ]
+        if not d:
+            lines.append("配对后先选择可信仓库，再手动启用 Codex。磁盘管理可独立使用。")
+        lines.extend(["", "本机 Agent", f"Codex  ·  {agent}"])
         if p:
             lines.extend(
                 [
@@ -295,15 +383,24 @@ class Collaboration:
                 [
                     "",
                     f"待审批  ·  {r.actor} / {r.task} / {r.id}",
-                    f"{ACTIONS[r.action]}  {r.file!r}  截止 {time.ctime(r.expires)}",
+                    f"{ACTIONS[r.action]}  {r.file!r}  截止 {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(r.expires))}",
                     f"来自 Hub 的提示  {r.prompt!r}",
                 ]
             )
+            lines.append("仅授权当前请求，限时授权不能跨任务复用。")
+            if not self.can_approve(r):
+                lines.append("暂不可批准。仅支持在线、无其他执行时的单文件只读分析。")
         body = "\n".join(lines)
         if body != getattr(self, "last", None):
             self.details.configure(state="normal")
             self.details.delete("1.0", "end")
-            self.details.insert("end", body)
+            for line in lines:
+                tag = "section" if line.startswith(("设备连接", "本机 Agent", "待审批", "最近执行")) else ""
+                self.details.insert("end", line + "\n", tag)
+            if r:
+                loc = self.details.search("待审批", "1.0")
+                if loc:
+                    self.details.yview(loc)
             self.details.configure(state="disabled")
             self.last = body
 
@@ -349,7 +446,12 @@ class Collaboration:
                     p.offer(Request(**result["request"]))
                     if not before and self.pending():
                         self.app.w.deiconify()
-                        self.open()
+                        from .workspace import HOME
+
+                        if self.app.page == HOME:
+                            self.app.pick = "request"
+                        else:
+                            self.open()
         if self.device and not self.waiting and time.monotonic() >= self.next:
             d, p = self.device, self.policy
             self.waiting = True

@@ -1,10 +1,11 @@
 import queue
-import tkinter as tk
+import tkinter as tk  # noqa: F401 - start.py uses hub.tk
 from tkinter import messagebox, ttk
 
 from witchup_vault import ops as o
 
-from .app import INK, TEAL, Desktop
+from .app import Desktop
+from .workspace import Workspace, HOME
 
 TOOLS = [
     "清理预览",
@@ -25,7 +26,7 @@ from .widgets import icon
 from .agent_ui import AgentPage
 
 
-class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
+class WitchupVault(Workspace, AgentPage, Maintenance, Monitor, Desktop):
     def __init__(self, w, testing=False):
         self.tray = None
         self.monitoring = False
@@ -38,35 +39,15 @@ class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
         self.statuses = {}
         self.model_seen = {}
         self.trees = []
-        self.extra_menu = False
         self.tree_rows = []
         super().__init__(w)
-        self.w.title("Witchup Vault v0.0.6 · Windows 磁盘管理")
         self.image = __import__("PIL.ImageTk", fromlist=["PhotoImage"]).PhotoImage(icon())
         w.iconphoto(True, self.image)
-        self.primary = list(self.pagebuttons)
-        for label in TOOLS:
-            self.pagebuttons[label] = tk.Button(
-                self.nav,
-                text=label,
-                anchor="w",
-                bg=INK,
-                fg="#dae9ec",
-                activebackground=TEAL,
-                activeforeground="white",
-                relief="flat",
-                bd=0,
-                padx=19,
-                pady=5,
-                command=lambda x=label: self.show(x),
-                cursor="hand2",
-            )
-        self.menu_button = ttk.Button(self.top, text="管理中心", style="Go.TButton", command=self.switch)
-        self.menu_button.pack(side="right", padx=5)
-        ttk.Button(self.top, text="托盘", command=self.minimize).pack(side="right")
-        self.nav_order(False)
         from .collaboration import Collaboration
+
         self.ai = Collaboration(self)
+        self.ai.refresh()
+        self.show(HOME)
         self.w.protocol("WM_DELETE_WINDOW", self.close_window)
         self.next_sample = 0
         self.next_alert = 0
@@ -75,20 +56,13 @@ class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
         if not testing:
             self.w.after(3000, self.tick)
 
-    def nav_order(self, extra):
-        self.extra_menu = extra
-        for b in self.pagebuttons.values():
-            b.pack_forget()
-        for k in TOOLS if extra else self.primary:
-            self.pagebuttons[k].pack(fill="x")
-        self.menu_button.configure(text="返回分析" if extra else "管理中心")
-
-    def switch(self):
-        self.show("空间总览" if self.extra_menu else "清理预览")
-
     def show(self, page):
-        if hasattr(self, "primary") and self.extra_menu != (page in TOOLS):
-            self.nav_order(page in TOOLS)
+        self.navigate(page)
+        if page == HOME:
+            if self.searchjob:
+                self.w.after_cancel(self.searchjob)
+                self.searchjob = None
+            return self.inbox()
         if page not in TOOLS:
             return super().show(page)
         if self.searchjob:
@@ -98,9 +72,7 @@ class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
             c.destroy()
         self.page = page
         self.title.configure(text=page)
-        for k, b in self.pagebuttons.items():
-            b.configure(bg=TEAL if k == page else INK)
-        self.subtitle.configure(text="管理中心    /    本机操作    ·    修改前核对范围，关键操作写入日志")
+        self.subtitle.configure(text="本机操作    ·    修改前核对范围，关键操作写入日志")
         (
             self.clean_page,
             self.vault_page,
@@ -140,4 +112,9 @@ class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
         bar = ttk.Frame(self.body)
         bar.pack(fill="x", pady=5)
         for title, fn in actions:
-            ttk.Button(bar, text=title, command=fn).pack(side="left", padx=(0, 5))
+            ttk.Button(
+                bar,
+                text=title,
+                command=fn,
+                style="Danger.TButton" if title in {"清理低风险", "立即回收", "永久删除"} else "TButton",
+            ).pack(side="left", padx=(0, 5))
