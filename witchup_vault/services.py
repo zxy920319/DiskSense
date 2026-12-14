@@ -371,7 +371,7 @@ def startup(enable):
                 ]
             )
             winreg.SetValueEx(
-                k, "Witchup Vault", 0, winreg.REG_SZ, subprocess.list2cmdline(cmd + ["--tray"])
+                k, "Witchup Vault", 0, winreg.REG_SZ, subprocess.list2cmdline(cmd + ["--service"])
             )
         else:
             try:
