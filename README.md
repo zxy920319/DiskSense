@@ -1,14 +1,18 @@
 <img src="assets/witchup-vault.svg" alt="Witchup Vault" height="76">
 
-# Witchup Vault v0.0.7
+# Witchup Vault v0.0.8
 
 [English](README.en.md) · [MIT](LICENSE)
+
+## 桌面工作台
+
+按 F1 查看快捷键。Alt+Home 返回设备收件箱，Ctrl+Shift+E 打开执行与权限。表格支持 Ctrl+F 筛选与 Esc 清空。空间地图支持方向键选择、Enter 进入和退格返回。顶部展示当前任务与连接状态，离线时仍可在本机停止。Hub 无法恢复本机主动暂停的任务。
 
 ## 本机 AI 协作预览
 
 Hub 端 AICOLLABORATION-130～132 尚待对接。当前分支提供 Vault 客户端，生产看板暂不能派发任务。未配对时无需 Hub 即可使用磁盘管理。
 
-从主窗口的「AI 关闭」进入权限中心。确认 HTTPS 地址与设备编号，输入一次性配对码。可选择用 Windows DPAPI 保存配对，重启后需手动恢复。选择有独立 .git 目录的仓库并启用本机 Codex 后，每个请求仍需审批。仅接受 64 KiB 以内单个 UTF-8 文件的只读分析。审批后文件与提示发往现有 Codex 模型服务，请勿批准敏感文件。写入、命令、推送均拒绝。限时授权只约束同一次执行，不能跨请求复用。
+从固定侧栏的「执行与权限」或顶部执行状态进入权限中心。确认 HTTPS 地址与设备编号，输入一次性配对码。可选择用 Windows DPAPI 保存配对，重启后需手动恢复。选择有独立 .git 目录的仓库并启用本机 Codex 后，每个请求仍需审批。仅接受 64 KiB 以内单个 UTF-8 文件的只读分析。审批后文件与提示发往现有 Codex 模型服务，请勿批准敏感文件。写入、命令、推送均拒绝。限时授权只约束同一次执行，不能跨请求复用。
 
 托盘可打开协作窗口查看状态、暂停、恢复或停止。退出会停止任务。历史记录保存在用户本机的 Witchup Vault/activity.sqlite。断线期间仍能本机停止，恢复同一配对后按事件 ID 补报。解绑会删除保存的配对，未确认记录仅留在本机。当前版本不从 Hub 修改磁盘管理配置。
 
@@ -18,7 +22,7 @@ Hub 端 AICOLLABORATION-130～132 尚待对接。当前分支提供 Vault 客户
 - HTTPS POST /api/vault/v1/sync 使用设备 Bearer 凭据，发送 device、project、agents 和 events。事件仅含 event、execution、task、project、state、at。服务端按 event 去重并按批次顺序返回 device 和 ack 数组。401、403、410 表示撤销。可选 pause、resume、stop 绑定当前执行 ID。仅远程暂停的执行可从 Hub 恢复，本机暂停必须本机恢复。实际状态以设备事件为准。
 - 可选 request 包含 id、device、project、task、actor、agent、action、file、prompt、expires。id 同时是唯一执行 ID。所有身份字段使用不含敏感内容的 ASCII 字母、数字、下划线或连字符。agent 为 codex，action 为 read，file 为相对路径，expires 为一小时内的 Unix 秒。Hub 必须验证任务归属和发起人，只有收到 running 事件才能显示运行。
 
-![空间总览，使用模拟数据](assets/overview.png)
+[旧版空间总览截图（示例数据）](assets/overview.png)
 
 在「空间总览」选择项目，查看直接删除的后果、恢复成本和处理入口。置信度仅表示规则匹配程度。不要直接删除 Steam 工坊目录，请在订阅页面管理壁纸。可记住保护决定或暂缓 30、90 天，在保护规则中撤销。导出的 HTML 含私人路径，仅供本地查看。工作树核验需主动选择可信仓库，已推送和默认分支包含该提交分开显示。未验证合并不等于未合并。
 
@@ -35,7 +39,7 @@ Windows x64 预览版见本仓库的 **Releases** · [安全与隐私](SECURITY.
 
 > 预览版未签名。建议先只读扫描。后台巡检、自动回收和到期清除默认关闭。隔离文件仍占用磁盘空间。
 
-在本机分析文件、开发环境、Codex 工作树和 AI 模型。点击窗口上方的 **管理中心** 进入清理、恢复、开发环境、模型管理、空间地图和巡检页面。右上角 **返回分析** 切回扫描结果。
+在本机分析文件、开发环境、Codex 工作树和 AI 模型。默认打开 **设备收件箱**。从固定侧栏进入「磁盘与文件」「清理与恢复」「开发环境」「模型与依赖」和「设置」，使用页签切换工具。盘符按钮可选择扫描范围，已有快照时可在收件箱下钻空间地图。
 
 ## 首次使用
 

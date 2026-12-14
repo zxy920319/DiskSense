@@ -183,6 +183,11 @@ class Maintenance:
         )
 
     def log_page(self):
+        def activity():
+            self.ai.open()
+            self.ai.history()
+
+        self.buttons([("AI 活动记录", activity)])
         rows = [
             row([stamp(x["t"]), x["act"], x["path"], x["note"][:90]], x["note"], x["path"])
             for x in o.sql("select * from log order by t desc limit 2000")

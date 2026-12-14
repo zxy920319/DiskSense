@@ -188,6 +188,8 @@ class AgentPage:
             c.destroy()
         if tab:
             self.agent_tab = tab
+        self.navigate("AI 环境")
+        self.title.configure(text="本地项目" if self.agent_tab == "项目" else "AI 环境")
         i = self.inventory
         self.subtitle.configure(
             text="只读盘点   ·   不启动 Agent 或 MCP，不调用模型   ·   "
@@ -205,8 +207,8 @@ class AgentPage:
             ttk.Button(
                 bar,
                 text=t,
-                width=max(7, len(t) * 2 + 1),
-                style="Go.TButton" if t == self.agent_tab else "TButton",
+                width=0,
+                style="On.TButton" if t == self.agent_tab else "Tab.TButton",
                 command=lambda t=t: self.draw_agents(t),
             ).pack(side="left", padx=(0, 3))
         self.cards(

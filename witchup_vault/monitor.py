@@ -15,16 +15,19 @@ from . import projects as pj
 from . import services as sv
 from .core import scan
 from .engine import DATA, size
+from .theme import PANEL
 from .widgets import confirm, icon
 
 
 class Monitor:
-    def map_page(self):
+    def map_page(self, parent=None):
+        host = parent if parent is not None else self.body
         disks = self.snapshot.get("disks", [])
         if not disks:
             return self.info("请先扫描至少一个磁盘。")
-        self.info("面积代表逻辑大小。点击色块进入目录，右键返回上层。未展开包含直属文件和小目录。")
-        bar = ttk.Frame(self.body)
+        if parent is None:
+            self.info("面积代表逻辑大小。点击色块进入目录，右键返回上层。未展开包含直属文件和小目录。")
+        bar = ttk.Frame(host)
         bar.pack(fill="x")
         select = tk.StringVar(value=disks[0]["root"])
         pos = []
@@ -32,23 +35,39 @@ class Monitor:
             bar, textvariable=select, values=[d["root"] for d in disks], state="readonly", width=18
         ).pack(side="left")
         title = tk.StringVar()
-        ttk.Label(bar, textvariable=title).pack(side="left", padx=8)
-        canvas = tk.Canvas(self.body, bg="white", highlightthickness=0)
+        crumb = ttk.Label(bar, textvariable=title, width=1)
+        canvas = tk.Canvas(host, width=1, height=1, bg=PANEL, highlightthickness=0)
         canvas.pack(fill="both", expand=True, pady=8)
         tip = tk.StringVar()
-        ttk.Label(self.body, textvariable=tip).pack(anchor="w")
-        colors = ["#12685f", "#276580", "#835939", "#465e88", "#346953", "#765779", "#1d787c", "#59697c"]
+        ttk.Label(host, textvariable=tip, width=1).pack(side="bottom", fill="x", before=canvas)
+        colors = ["#494fa6", "#236b72", "#775496", "#765332", "#345d88", "#526181", "#326959", "#784569"]
+
+        selection = [0]
+        visible = []
+
+        def move(step):
+            if not visible:
+                return
+            canvas.itemconfigure("area", outline="", width=1)
+            selection[0] = (selection[0] + step) % len(visible)
+            tag, path, n = visible[selection[0]]
+            canvas.itemconfigure(tag + "-area", outline="white", width=2)
+            tip.set(f"{size(n)}  ·  {path}")
 
         def enter(p):
+            selection[0] = 0
+            tip.set("点击或按方向键选择，Enter 进入，退格返回")
             pos.append(p)
             draw()
 
         def back(*_):
             if len(pos) > 1:
+                selection[0] = 0
                 pos.pop()
                 draw()
 
         def draw(*_):
+            visible.clear()
             canvas.delete("all")
             if not pos:
                 return
@@ -58,13 +77,16 @@ class Monitor:
             groups = collections.Counter()
             for r in items:
                 x = Path(r[0])
-                if x.parent == Path(p) and r[1]:
+                if x != Path(p) and x.parent == Path(p) and r[1]:
                     groups[str(x)] = r[1]
             pairs = groups.most_common(65)
             other = total - sum(n for path, n in pairs)
             if other > 0:
                 pairs.append(("", other))
             title.set(p[:68] + "    " + size(total))
+            if not pairs:
+                canvas.create_text(12, 12, anchor="nw", text="该层没有可展示的占用", fill="white")
+                return
 
             def tile(items, x, y, w, h):
                 if not items or w <= 2 or h <= 2:
@@ -94,7 +116,7 @@ class Monitor:
                     y + h - 1,
                     fill=colors[pairs.index(items[0]) % len(colors)] if path else "#50626d",
                     outline="",
-                    tags=tag,
+                    tags=(tag, "area", tag + "-area"),
                 )
                 if w > 74 and h > 44:
                     canvas.create_text(
@@ -109,17 +131,30 @@ class Monitor:
                     tag, "<Enter>", lambda e: tip.set((path or p + " / 未展开") + "  " + size(n))
                 )
                 if path:
+                    visible.append((tag, path, n))
                     canvas.tag_bind(tag, "<Button-1>", lambda e: enter(path))
 
             tile(pairs, 0, 0, canvas.winfo_width(), canvas.winfo_height())
+            if canvas.focus_get() == canvas:
+                move(0)
 
         def reset(*_):
             pos.clear()
             enter(select.get())
 
         ttk.Button(bar, text="上层", command=back).pack(side="right")
+        crumb.pack(side="left", fill="x", expand=True, padx=8)
         canvas.bind("<Configure>", draw)
         canvas.bind("<Button-3>", back)
+        canvas.configure(takefocus=True)
+        for key, direction in [("Up", -1), ("Down", 1), ("Left", -1), ("Right", 1)]:
+            canvas.bind("<" + key + ">", lambda e, d=direction: move(d))
+        canvas.bind(
+            "<Return>", lambda e: enter(visible[selection[0] % len(visible)][1]) if visible else None
+        )
+        canvas.bind("<BackSpace>", back)
+        canvas.bind("<FocusIn>", lambda e: move(0))
+        canvas.bind("<FocusOut>", lambda e: canvas.itemconfigure("area", outline="", width=1))
         select.trace_add("write", reset)
         reset()
 
@@ -296,7 +331,7 @@ class Monitor:
                 pystray.MenuItem("按当前设置扫描", lambda: self.notifications.put("scan")),
                 pystray.MenuItem("退出", lambda: self.notifications.put("exit")),
             )
-            self.tray = pystray.Icon("Witchup Vault", icon(), "Witchup Vault", menu)
+            self.tray = pystray.Icon("Witchup Vault", icon(), self.ai.summary.get(), menu)
 
             def run():
                 try:
@@ -310,7 +345,9 @@ class Monitor:
 
     def close_window(self):
         if self.ai.device:
-            answer = messagebox.askyesnocancel("本机协作", "是否继续在托盘运行？选择否将停止任务并退出，取消则返回。")
+            answer = messagebox.askyesnocancel(
+                "本机协作", "是否继续在托盘运行？选择否将停止任务并退出，取消则返回。"
+            )
             if answer is None:
                 return
             if answer:
