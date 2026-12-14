@@ -1,6 +1,6 @@
 <img src="assets/witchup-vault.svg" alt="Witchup Vault" height="76">
 
-# Witchup Vault v0.0.6
+# Witchup Vault v0.0.7
 
 [English](README.en.md) · [MIT](LICENSE)
 
@@ -12,10 +12,10 @@ Hub 端 AICOLLABORATION-130～132 尚待对接。当前分支提供 Vault 客户
 
 托盘可打开协作窗口查看状态、暂停、恢复或停止。退出会停止任务。历史记录保存在用户本机的 Witchup Vault/activity.sqlite。断线期间仍能本机停止，恢复同一配对后按事件 ID 补报。解绑会删除保存的配对，未确认记录仅留在本机。当前版本不从 Hub 修改磁盘管理配置。
 
-### Hub 对接草案
+### Hub 设备协议 v1
 
 - HTTPS POST /api/vault/v1/pair 接收 device、code，返回同一 device 与一次性换取的 token。服务端需核实 Owner 与一次性码，只对当前设备签发凭据。
-- HTTPS POST /api/vault/v1/sync 使用设备 Bearer 凭据，发送 device、project、agents 和 events。事件仅含 event、execution、task、project、state、at。服务端按 event 去重并按批次顺序返回 device 和 ack 数组。401、403、410 表示撤销。可选 stop 为当前执行 ID。
+- HTTPS POST /api/vault/v1/sync 使用设备 Bearer 凭据，发送 device、project、agents 和 events。事件仅含 event、execution、task、project、state、at。服务端按 event 去重并按批次顺序返回 device 和 ack 数组。401、403、410 表示撤销。可选 pause、resume、stop 绑定当前执行 ID。仅远程暂停的执行可从 Hub 恢复，本机暂停必须本机恢复。实际状态以设备事件为准。
 - 可选 request 包含 id、device、project、task、actor、agent、action、file、prompt、expires。id 同时是唯一执行 ID。所有身份字段使用不含敏感内容的 ASCII 字母、数字、下划线或连字符。agent 为 codex，action 为 read，file 为相对路径，expires 为一小时内的 Unix 秒。Hub 必须验证任务归属和发起人，只有收到 running 事件才能显示运行。
 
 [旧版空间总览截图（示例数据）](assets/overview.png)
