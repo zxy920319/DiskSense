@@ -1,0 +1,105 @@
+import tempfile, unittest, time, sys, json, os
+from pathlib import Path
+from dataclasses import replace
+from unittest.mock import Mock
+from witchup_vault.device import Device, Project
+from witchup_vault.permissions import Request, Permissions
+from witchup_vault.execution import Run, snapshot, source
+from witchup_vault.sync import Audit
+
+
+class CollaborationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = self.root = Path(tmp.name)
+        (root / ".git").mkdir()
+        (root / "test.txt").write_text("private contents")
+        d = self.d = Device("https://hub.example")
+        d.post = Mock(return_value={"device": d.id, "token": "a" * 32})
+        d.pair("code")
+        self.r = Request(
+            "one",
+            d.id,
+            "project",
+            "task",
+            "actor",
+            "codex",
+            "read",
+            "test.txt",
+            "secret prompt",
+            int(time.time()) + 60,
+        )
+        self.audit = Audit(root / "events.db")
+        self.p = Permissions(d, Project.select("project", root), self.audit)
+
+    def grant(self):
+        self.p.enabled = True
+        self.p.offer(self.r)
+        self.p.decide("one", 300)
+
+    def test_scope(self):
+        with self.assertRaises(PermissionError):
+            self.p.offer(self.r)
+        self.grant()
+        self.assertEqual(snapshot(self.p, self.r), "private contents")
+        for field, value in dict(
+            project="other",
+            task="foreign",
+            actor="x",
+            file="other",
+            agent="other",
+            device="x",
+            action="command",
+            expires=1,
+        ).items():
+            with self.assertRaises(PermissionError):
+                self.p.check(replace(self.r, **{field: value}))
+        self.p.check(self.r, True)
+        with self.assertRaises(PermissionError):
+            self.p.check(self.r, True)
+        self.p.revoke("one")
+        with self.assertRaises(PermissionError):
+            snapshot(self.p, self.r)
+
+    def test_escape(self):
+        os.link(self.root / "test.txt", self.root / "hard")
+        for name in (
+            "../escape",
+            ".git/config",
+            "hard",
+            "C:relative",
+            "test.txt:stream",
+            "CON",
+            "\\\\server\\share",
+        ):
+            with self.assertRaises((ValueError, PermissionError)):
+                source(self.root, name)
+
+    def test_replay_sync(self):
+        self.grant()
+        self.p.offer(self.r)
+        self.assertFalse(self.p.pending)
+        self.d.post.return_value = {"device": self.d.id, "ack": []}
+        with self.assertRaises(ConnectionError):
+            self.audit.exchange(self.d, self.p)
+        first = self.d.post.call_args.args[1]
+        for secret in ("secret", "private", "test.txt", str(self.root), "actor", "token"):
+            self.assertNotIn(secret, json.dumps(first))
+        self.d.post.return_value["ack"] = [e["event"] for e in first["events"]]
+        Audit(self.audit.path).exchange(self.d, self.p)
+        self.assertEqual(first, self.d.post.call_args.args[1])
+        self.assertNotIn("待同步", self.audit.history())
+
+    def test_process(self):
+        self.grant()
+        run = Run(self.p, self.r)
+        run.spawn([sys.executable, "-c", "import time;time.sleep(30)"], "")
+        self.addCleanup(run.stop)
+        run.control(True)
+        self.assertEqual(run.state, "paused")
+        run.control(False)
+        self.p.revoke("one")
+        run.poll()
+        self.assertIsNotNone(run.process.poll())
+        self.assertEqual(run.state, "stopped")
