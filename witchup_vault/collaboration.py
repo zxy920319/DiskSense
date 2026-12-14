@@ -2,10 +2,11 @@ import queue
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, simpledialog
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
 from .device import Device, Project, codex
-from .permissions import Permissions, Request, ACTIONS
 from .execution import Run
+from .permissions import ACTIONS, Permissions, Request
 
 
 class Collaboration:
@@ -61,6 +62,7 @@ class Collaboration:
         row(
             [
                 ("配对 Hub", self.pair),
+                ("恢复连接", self.restore),
                 ("选择可信仓库", self.bind),
                 ("启用 Codex", self.enable),
                 ("撤权并解绑", self.disconnect),
@@ -111,12 +113,28 @@ class Collaboration:
         if self.run and self.run.answer:
             self.dialog("Codex 输出 · 仅本机可见", self.run.answer)
 
+    @property
+    def pairing(self):
+        return self.audit.path.with_name("device.dpapi")
+
+    def restore(self):
+        if self.device or self.waiting:
+            raise ValueError("请先断开并等待同步结束")
+        if not self.pairing.exists():
+            raise ValueError("没有保存的配对")
+        d=Device.restore(self.pairing)
+        if messagebox.askyesno("恢复配对",f"{d.origin} · {d.id}\\n仅恢复状态同步，AI 保持关闭。", parent=self.window):
+            self.device=d
+            self.status="正在连接"
+
     def pair(self):
         if self.device or self.waiting:
             raise ValueError("请先解绑并等待同步结束")
         url = simpledialog.askstring("配对", "Hub HTTPS 地址", parent=self.window)
         if not url:
             return
+        if self.pairing.exists():
+            raise ValueError("请恢复已有连接或先解绑")
         d = Device(url)
         code = simpledialog.askstring(
             "确认配对",
@@ -129,6 +147,8 @@ class Collaboration:
         d.pair(code)
         self.device = d
         self.status = "已配对"
+        if messagebox.askyesno("记住设备","使用 Windows 用户加密保存配对，以便重启后手动恢复并补报？不保存执行授权。",parent=self.window):
+            d.remember(self.pairing)
 
     def bind(self):
         if not self.device or self.policy:
@@ -192,12 +212,16 @@ class Collaboration:
             finally:
                 self.stop()
 
-    def disconnect(self):
+    def disconnect(self,forget=True):
         if self.policy:
             self.policy.enabled = False
             self.revoke()
             for key in list(self.policy.pending):
                 self.policy.decide(key, None)
+        if forget and self.audit:
+            self.pairing.unlink(missing_ok=True)
+        if self.device:
+            self.device._token=None
         self.device = self.policy = None
         self.status = "未配对"
 
@@ -218,7 +242,7 @@ class Collaboration:
             agent = str(e)
         lines = [
             f"Codex  ·  {agent}",
-            f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "尚未连接 Hub，配对仅当前会话有效。",
+            f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "尚未连接 Hub，恢复连接后需重新授权。",
         ]
         if p:
             lines.extend(
@@ -297,9 +321,12 @@ class Collaboration:
                 self.status = "在线"
                 if result.get("stop") and self.alive() and result["stop"] == self.run.r.id:
                     self.stop()
-                if p and p.enabled and result.get("request"):
+                if p and result.get("stop") in p.pending:
+                    p.decide(result["stop"],None)
+                if p and p.enabled and result.get("request") and result["request"].get("id") != result.get("stop"):
+                    before=self.pending()
                     p.offer(Request(**result["request"]))
-                    if self.pending():
+                    if not before and self.pending():
                         self.app.w.deiconify()
                         self.open()
         if self.device and not self.waiting and time.monotonic() >= self.next:

@@ -1,5 +1,6 @@
 import time
 from dataclasses import dataclass
+
 from .device import Project, identifier
 
 ACTIONS = {

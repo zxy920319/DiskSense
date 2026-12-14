@@ -1,10 +1,16 @@
-import tempfile, unittest, time, sys, json, os
-from pathlib import Path
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import Mock
+
 from witchup_vault.device import Device, Project
-from witchup_vault.permissions import Request, Permissions
 from witchup_vault.execution import Run, snapshot, source
+from witchup_vault.permissions import Permissions, Request
 from witchup_vault.sync import Audit
 
 
@@ -94,7 +100,7 @@ class CollaborationTests(unittest.TestCase):
     def test_process(self):
         self.grant()
         run = Run(self.p, self.r)
-        run.spawn([sys.executable, "-c", "import time;time.sleep(30)"], "")
+        run.spawn([sys._base_executable, "-c", "import time;time.sleep(30)"], "")
         self.addCleanup(run.stop)
         run.control(True)
         self.assertEqual(run.state, "paused")
@@ -103,3 +109,22 @@ class CollaborationTests(unittest.TestCase):
         run.poll()
         self.assertIsNotNone(run.process.poll())
         self.assertEqual(run.state, "stopped")
+
+    def test_device_recovery(self):
+        path=self.root/"pair"
+        self.d.remember(path)
+        self.assertNotIn(self.d._token.encode(),path.read_bytes())
+        d=Device.restore(path)
+        self.assertEqual((self.d.origin,self.d.id,self.d._token),(d.origin,d.id,d._token))
+        self.assertFalse(Permissions(d,self.p.project,self.audit).enabled)
+
+    def test_expired_and_unconfined(self):
+        self.p.enabled=True
+        with self.assertRaises(PermissionError):
+            self.p.offer(replace(self.r,expires=1))
+        for action in ("write","command","push"):
+            r=replace(self.r,id=action,action=action)
+            self.p.offer(r)
+            self.p.decide(r.id,0)
+            with self.assertRaises(PermissionError):
+                snapshot(self.p,r)

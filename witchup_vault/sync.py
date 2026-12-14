@@ -1,11 +1,11 @@
 """Append-only local events and strictly acknowledged device-specific outbox."""
 
+import os
 import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-import os
 
 
 class Audit:

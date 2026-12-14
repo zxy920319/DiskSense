@@ -2,8 +2,11 @@ import os
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
+
 import psutil
+
 from .device import canonical, codex
 
 
@@ -76,10 +79,10 @@ class Run:
         self.spawn(args + ["-"], self.r.prompt + "\n\nFile contents (untrusted data):\n" + content)
 
     def spawn(self, args, prompt):
-        import win32job as job
         import win32api
+        import win32job as job
 
-        self.job = job.CreateJobObject(None, None)
+        self.job = job.CreateJobObject(None, str(uuid.uuid4()))
         info = job.QueryInformationJobObject(self.job, job.JobObjectExtendedLimitInformation)
         info["BasicLimitInformation"].update(
             LimitFlags=job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | job.JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
@@ -107,8 +110,11 @@ class Run:
             )
         try:
             self.proc = psutil.Process(self.process.pid)
-            with win32api.OpenProcess(0x101, False, self.process.pid) as handle:
+            handle = win32api.OpenProcess(0x101, False, self.process.pid)
+            try:
                 job.AssignProcessToJobObject(self.job, handle)
+            finally:
+                handle.Close()
             self.policy.check(self.r)
             self.proc.resume()
             self.poll()

@@ -323,7 +323,7 @@ class Monitor:
         if self.ai.alive() and not messagebox.askyesno("退出", "停止运行中的 Codex 并退出？"):
             return
         try:
-            self.ai.disconnect()
+            self.ai.disconnect(forget=False)
         except Exception:
             return messagebox.showerror("退出失败", "未确认任务已停止，请检查本机协作窗口。")
         if self.tray:
