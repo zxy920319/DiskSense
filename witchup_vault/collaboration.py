@@ -1,0 +1,317 @@
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, simpledialog
+from .device import Device, Project, codex
+from .permissions import Permissions, Request, ACTIONS
+from .execution import Run
+
+
+class Collaboration:
+    def __init__(self, app):
+        self.app = app
+        self.window = self.device = self.policy = self.run = self.audit = None
+        self.status = "未配对"
+        self.results = queue.Queue()
+        self.waiting = False
+        self.next = 0
+        self.summary = tk.StringVar(value="AI 关闭")
+        ttk.Button(app.top, textvariable=self.summary, command=self.open).pack(side="right")
+        if not app.testing:
+            app.w.after(500, self.tick)
+
+    def alive(self):
+        return self.run and self.run.process and self.run.process.poll() is None
+
+    def safe(self, fn):
+        try:
+            fn()
+        except Exception as e:
+            messagebox.showerror(
+                "本机协作",
+                str(e)
+                if isinstance(e, (ValueError, RuntimeError, PermissionError))
+                else "操作失败，请检查本机环境与连接",
+                parent=self.window,
+            )
+        self.refresh()
+
+    def open(self):
+        if self.window:
+            self.window.deiconify()
+            self.window.lift()
+            return
+        from .sync import Audit
+
+        if not self.audit:
+            self.audit = Audit()
+        w = self.window = tk.Toplevel(self.app.w)
+        w.title("Witchup Vault · 本机协作与权限中心")
+        w.geometry("920x660")
+        w.protocol("WM_DELETE_WINDOW", w.withdraw)
+        ttk.Label(w, textvariable=self.summary, padding=10).pack(anchor="w")
+
+        def row(items):
+            bar = ttk.Frame(w, padding=5)
+            bar.pack(fill="x")
+            for title, fn in items:
+                ttk.Button(bar, text=title, command=lambda f=fn: self.safe(f)).pack(side="left", padx=3)
+
+        row(
+            [
+                ("配对 Hub", self.pair),
+                ("选择可信仓库", self.bind),
+                ("启用 Codex", self.enable),
+                ("撤权并解绑", self.disconnect),
+                ("活动记录", self.history),
+            ]
+        )
+        self.details = tk.Text(w, wrap="word", padx=14, pady=12, font=("Microsoft YaHei UI", 10))
+        self.details.pack(fill="both", expand=True, padx=10)
+        row(
+            [
+                ("拒绝", lambda: self.decide(None)),
+                ("仅本次", lambda: self.decide(0)),
+                ("5 分钟", lambda: self.decide(300)),
+                ("15 分钟", lambda: self.decide(900)),
+                ("撤销并停止", self.revoke),
+            ]
+        )
+        row(
+            [
+                ("暂停", lambda: self.control(True)),
+                ("恢复", lambda: self.control(False)),
+                ("停止", self.stop),
+                ("查看本机结果", self.answer),
+            ]
+        )
+        ttk.Label(
+            w,
+            text="仅回传设备与项目标识、Agent 可用性、任务和执行编号、状态与时间。原文、路径和结果留在本机。自启见管理中心 → 巡检与告警。",
+            wraplength=850,
+            padding=8,
+        ).pack()
+        self.refresh()
+
+    def dialog(self, title, body):
+        win = tk.Toplevel(self.window)
+        win.title(title)
+        from tkinter.scrolledtext import ScrolledText
+
+        box = ScrolledText(win, wrap="word")
+        box.pack(expand=True, fill="both")
+        box.insert("end", body)
+        box.configure(state="disabled")
+
+    def history(self):
+        self.dialog("本机活动 · 最近 500 条", self.audit.history())
+
+    def answer(self):
+        if self.run and self.run.answer:
+            self.dialog("Codex 输出 · 仅本机可见", self.run.answer)
+
+    def pair(self):
+        if self.device or self.waiting:
+            raise ValueError("请先解绑并等待同步结束")
+        url = simpledialog.askstring("配对", "Hub HTTPS 地址", parent=self.window)
+        if not url:
+            return
+        d = Device(url)
+        code = simpledialog.askstring(
+            "确认配对",
+            f"{d.origin}\n本机 {d.name} · {d.id}\n仅配对，不授权执行。请输入一次性配对码",
+            show="*",
+            parent=self.window,
+        )
+        if not code:
+            return
+        d.pair(code)
+        self.device = d
+        self.status = "已配对"
+
+    def bind(self):
+        if not self.device or self.policy:
+            raise ValueError("请先配对，变更仓库需解绑")
+        key = simpledialog.askstring("项目", "Hub 项目标识", parent=self.window)
+        if not key:
+            return
+        path = filedialog.askdirectory(parent=self.window, mustexist=True)
+        if path:
+            self.policy = Permissions(self.device, Project.select(key, path), self.audit)
+
+    def enable(self):
+        if not self.policy:
+            raise ValueError("请先选择仓库")
+        codex()
+        self.policy.enabled = True
+
+    def pending(self):
+        return next(iter(self.policy.pending.values()), None) if self.policy else None
+
+    def decide(self, seconds):
+        r = self.pending()
+        if not r:
+            return
+        if seconds is not None:
+            if self.alive():
+                raise ValueError("已有执行进行中")
+            if r.action != "read":
+                raise ValueError("当前无法约束此动作，只能拒绝")
+            if not messagebox.askyesno(
+                "确认本次分析",
+                f"{r.actor} · {r.task}\n{self.policy.project.root}\n{r.file!r}\n文件全文和任务提示将发送至已有 Codex 模型服务。请确认不含敏感数据。",
+                parent=self.window,
+            ):
+                return
+            if self.pending() != r:
+                return
+        if self.policy.decide(r.id, seconds):
+            self.run = Run(self.policy, r)
+            try:
+                self.run.launch()
+            except Exception:
+                if not self.alive():
+                    self.run.event("failed")
+                raise
+            self.app.notify("Codex 已启动 · " + r.task)
+
+    def control(self, pause):
+        if self.alive():
+            self.run.control(pause)
+
+    def stop(self):
+        if self.alive():
+            self.run.stop()
+
+    def revoke(self):
+        if self.policy:
+            try:
+                for key in list(self.policy.grants):
+                    self.policy.revoke(key)
+            finally:
+                self.stop()
+
+    def disconnect(self):
+        if self.policy:
+            self.policy.enabled = False
+            self.revoke()
+            for key in list(self.policy.pending):
+                self.policy.decide(key, None)
+        self.device = self.policy = None
+        self.status = "未配对"
+
+    def refresh(self):
+        p = self.policy
+        d = self.device
+        r = self.pending()
+        run = self.run
+        summary = f"AI {'开启' if p and p.enabled else '关闭'} · {self.status} · 运行 {int(bool(self.alive()))} · 待批 {len(p.pending) if p else 0}"
+        self.summary.set(summary)
+        if self.app.tray:
+            self.app.tray.title = summary
+        if not self.window:
+            return
+        try:
+            agent = str(codex())
+        except ValueError as e:
+            agent = str(e)
+        lines = [
+            f"Codex  ·  {agent}",
+            f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "尚未连接 Hub，配对仅当前会话有效。",
+        ]
+        if p:
+            lines.extend(
+                [
+                    f"项目  ·  {p.project.key}    {p.project.root}",
+                    "权限来自本机审批，限原请求使用，期限结束自动停止。",
+                ]
+            )
+            for action, label in ACTIONS.items():
+                grants = [
+                    g for g in p.grants.values() if g.request.action == action and g.until > time.time()
+                ]
+                lines.append(
+                    label
+                    + "  ·  "
+                    + (
+                        "，".join(
+                            f"{g.request.task} {'仅本次' if g.once else '限时'} 至 {time.strftime('%H:%M:%S', time.localtime(g.until))} 已用 {g.uses}"
+                            for g in grants
+                        )
+                        or ("未授权" if action == "read" else "不支持，强制拒绝")
+                    )
+                )
+        if run:
+            a = run.r
+            lines.extend(
+                [
+                    "",
+                    f"最近执行  ·  {a.actor} / {a.task} / {a.id}  PID {run.process.pid if run.process else '-'}  {run.state}",
+                    f"{run.policy.device.origin} · {run.policy.project.root} · Codex · {a.file!r} · 无文件修改",
+                ]
+            )
+        if r:
+            lines.extend(
+                [
+                    "",
+                    f"待审批  ·  {r.actor} / {r.task} / {r.id}",
+                    f"{ACTIONS[r.action]}  {r.file!r}  截止 {time.ctime(r.expires)}",
+                    f"来自 Hub 的提示  {r.prompt!r}",
+                ]
+            )
+        body = "\n".join(lines)
+        if body != getattr(self, "last", None):
+            self.details.configure(state="normal")
+            self.details.delete("1.0", "end")
+            self.details.insert("end", body)
+            self.details.configure(state="disabled")
+            self.last = body
+
+    def tick(self):
+        self.app.w.after(500, self.tick)
+        try:
+            if self.run and self.run.process:
+                self.run.poll()
+            if self.policy:
+                for r in list(self.policy.pending.values()):
+                    if time.time() >= r.expires:
+                        self.policy.decide(r.id, None)
+            self.sync()
+        except Exception:
+            self.status = "异常，请检查活动记录"
+        self.refresh()
+
+    def sync(self):
+        if not self.results.empty():
+            d, p, result = self.results.get()
+            self.waiting = False
+            if d is not self.device or p is not self.policy:
+                return
+            if isinstance(result, PermissionError):
+                self.disconnect()
+                self.status = "Hub 已撤销"
+            elif isinstance(result, Exception):
+                self.status = "离线"
+            else:
+                self.status = "在线"
+                if result.get("stop") and self.alive() and result["stop"] == self.run.r.id:
+                    self.stop()
+                if p and p.enabled and result.get("request"):
+                    p.offer(Request(**result["request"]))
+                    if self.pending():
+                        self.app.w.deiconify()
+                        self.open()
+        if self.device and not self.waiting and time.monotonic() >= self.next:
+            d, p = self.device, self.policy
+            self.waiting = True
+            self.next = time.monotonic() + 4
+
+            def worker():
+                try:
+                    result = self.audit.exchange(d, p)
+                except Exception as e:
+                    result = e
+                self.results.put((d, p, result))
+
+            threading.Thread(target=worker, daemon=True).start()
