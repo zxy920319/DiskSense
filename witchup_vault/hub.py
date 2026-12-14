@@ -65,7 +65,9 @@ class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
         self.menu_button.pack(side="right", padx=5)
         ttk.Button(self.top, text="托盘", command=self.minimize).pack(side="right")
         self.nav_order(False)
-        self.w.protocol("WM_DELETE_WINDOW", self.quit)
+        from .collaboration import Collaboration
+        self.ai = Collaboration(self)
+        self.w.protocol("WM_DELETE_WINDOW", self.close_window)
         self.next_sample = 0
         self.next_alert = 0
         self.next_poll = 0

@@ -212,7 +212,10 @@ class Monitor:
         self.w.after(1200, self.tick)
         while not self.notifications.empty():
             event = self.notifications.get()
-            if event == "show":
+            if event == "ai":
+                self.w.deiconify()
+                self.ai.open()
+            elif event == "show":
                 self.w.deiconify()
                 self.w.lift()
             elif event == "exit":
@@ -286,6 +289,7 @@ class Monitor:
     def minimize(self):
         if not self.tray:
             menu = pystray.Menu(
+                pystray.MenuItem("AI 协作与停止", lambda: self.notifications.put("ai")),
                 pystray.MenuItem(
                     "打开 Witchup Vault", lambda: self.notifications.put("show"), default=True
                 ),
@@ -304,9 +308,24 @@ class Monitor:
             threading.Thread(target=run, daemon=True).start()
         self.w.withdraw()
 
+    def close_window(self):
+        if self.ai.device:
+            answer = messagebox.askyesnocancel("本机协作", "是否继续在托盘运行？选择否将停止任务并退出，取消则返回。")
+            if answer is None:
+                return
+            if answer:
+                return self.minimize()
+        self.quit()
+
     def quit(self):
         if self.busy:
             return messagebox.showinfo("工作进行中", "请等当前操作完成再退出。")
+        if self.ai.alive() and not messagebox.askyesno("退出", "停止运行中的 Codex 并退出？"):
+            return
+        try:
+            self.ai.disconnect()
+        except Exception:
+            return messagebox.showerror("退出失败", "未确认任务已停止，请检查本机协作窗口。")
         if self.tray:
             self.tray.stop()
         self.w.destroy()
