@@ -128,3 +128,43 @@ class CollaborationTests(unittest.TestCase):
             self.p.decide(r.id, 0)
             with self.assertRaises(PermissionError):
                 snapshot(self.p, r)
+
+    def test_roundtrip(self):
+        from dataclasses import asdict
+
+        events = []
+
+        def hub(endpoint, body):
+            self.assertEqual(endpoint, "sync")
+            events.extend(body["events"])
+            return {
+                "device": self.d.id,
+                "ack": [e["event"] for e in body["events"]],
+                "request": asdict(self.r),
+            }
+
+        self.d.post.side_effect = hub
+        self.p.enabled = True
+        reply = self.audit.exchange(self.d, self.p)
+        self.p.offer(Request(**reply["request"]))
+        self.assertFalse(self.p.grants)
+        r = self.p.decide("one", 0)
+        run = Run(self.p, r)
+        run.spawn(
+            [
+                sys._base_executable,
+                "-c",
+                "import sys,pathlib;pathlib.Path('answer.txt').write_text(sys.stdin.read())",
+            ],
+            snapshot(self.p, r),
+        )
+        self.addCleanup(run.stop)
+        run.process.wait(timeout=5)
+        run.poll()
+        self.assertEqual(run.answer, "private contents")
+        reply = self.audit.exchange(self.d, self.p)
+        self.p.offer(Request(**reply["request"]))
+        self.assertFalse(self.p.pending)
+        self.assertEqual(events[-1]["state"], "finished")
+        self.assertNotIn(run.answer, json.dumps(events))
+        self.assertNotIn("待同步", self.audit.history())
