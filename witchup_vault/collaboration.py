@@ -187,7 +187,7 @@ class Collaboration:
                 raise ValueError("当前无法约束此动作，只能拒绝")
             if not messagebox.askyesno(
                 "确认本次分析",
-                f"{r.actor} · {r.task}\n{self.policy.project.root}\n{r.file!r}\n文件全文和任务提示将发送至已有 Codex 模型服务。请确认不含敏感数据。",
+                f"{r.actor} · {r.task}\n{self.policy.project.root}\n{r.file!r}\n文件全文和任务提示将发送至已有 Codex 模型服务。请确认不含敏感数据。批准后 Hub 可暂停、恢复或停止本次执行；本机暂停只能在本机恢复。",
                 parent=self.window,
             ):
                 return
@@ -211,7 +211,9 @@ class Collaboration:
 
     def control(self, pause):
         if self.alive():
+            self.run.remote_paused = False
             self.run.control(pause)
+            self.run.local_paused = pause
 
     def stop(self):
         if self.alive():
@@ -321,6 +323,33 @@ class Collaboration:
             self.status = "异常，请检查活动记录"
         self.refresh()
 
+    def remote_control(self, result):
+        if not self.alive():
+            return
+        run = self.run
+        if result.get("stop") == run.r.id:
+            self.stop()
+            return
+        try:
+            if result.get("pause") == run.r.id:
+                if run.local_paused:
+                    run.event("control_failed")
+                elif run.state != "paused":
+                    run.control(True)
+                    run.remote_paused = True
+                else:
+                    run.event("paused")
+            elif result.get("resume") == run.r.id:
+                if run.state == "paused" and run.remote_paused:
+                    run.control(False)
+                    run.remote_paused = False
+                else:
+                    run.event("control_failed")
+        except Exception:
+            if run.state != "control_failed":
+                run.event("control_failed")
+            raise
+
     def sync(self):
         if not self.results.empty():
             d, p, result = self.results.get()
@@ -335,8 +364,7 @@ class Collaboration:
             else:
                 self.status = "在线"
                 self.online_until = time.monotonic() + 10
-                if result.get("stop") and self.alive() and result["stop"] == self.run.r.id:
-                    self.stop()
+                self.remote_control(result)
                 if p and result.get("stop") in p.pending:
                     p.decide(result["stop"], None)
                 if (

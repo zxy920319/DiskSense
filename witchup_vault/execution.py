@@ -53,6 +53,8 @@ class Run:
         self.output = Path(self.work.name) / "answer.txt"
         self.process = None
         self.state = "starting"
+        self.local_paused = False
+        self.remote_paused = False
         self.answer = ""
         self.job = None
 
