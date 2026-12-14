@@ -110,6 +110,27 @@ class CollaborationTests(unittest.TestCase):
         self.assertIsNotNone(run.process.poll())
         self.assertEqual(run.state, "stopped")
 
+    def test_remote_controls(self):
+        from witchup_vault.collaboration import Collaboration
+
+        self.grant()
+        run = Run(self.p, self.r)
+        run.spawn([sys._base_executable, "-c", "import time;time.sleep(30)"], "")
+        self.addCleanup(run.stop)
+        window = Collaboration.__new__(Collaboration)
+        window.run = run
+        window.remote_control({"pause": "wrong"})
+        self.assertEqual(run.state, "running")
+        window.remote_control({"pause": "one"})
+        self.assertEqual(run.state, "paused")
+        window.remote_control({"resume": "one"})
+        self.assertEqual(run.state, "running")
+        window.control(True)
+        window.remote_control({"resume": "one"})
+        self.assertEqual(run.state, "control_failed")
+        window.remote_control({"stop": "one"})
+        self.assertEqual(run.state, "stopped")
+
     def test_device_recovery(self):
         path = self.root / "pair"
         self.d.remember(path)
