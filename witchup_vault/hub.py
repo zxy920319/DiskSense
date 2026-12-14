@@ -41,7 +41,7 @@ class WitchupVault(AgentPage, Maintenance, Monitor, Desktop):
         self.extra_menu = False
         self.tree_rows = []
         super().__init__(w)
-        self.w.title("Witchup Vault v0.0.6 · Windows 磁盘管理")
+        self.w.title("Witchup Vault v0.0.7 · Windows 磁盘管理")
         self.image = __import__("PIL.ImageTk", fromlist=["PhotoImage"]).PhotoImage(icon())
         w.iconphoto(True, self.image)
         self.primary = list(self.pagebuttons)

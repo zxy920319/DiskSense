@@ -20,7 +20,7 @@ from .theme import BG, INK, MUTED, TEAL
 class Desktop(Actions, ReportViews):
     def __init__(self, w):
         self.w = w
-        w.title("Witchup Vault v0.0.6 · Windows 磁盘管理")
+        w.title("Witchup Vault v0.0.7 · Windows 磁盘管理")
         w.geometry("1200x790")
         w.minsize(910, 640)
         w.configure(bg=BG)
@@ -59,7 +59,7 @@ class Desktop(Actions, ReportViews):
         self.wordmark = PhotoImage(brand().resize((134, 56)))
         tk.Label(self.nav, image=self.wordmark, bg="white", pady=0).pack(fill="x")
         tk.Label(
-            self.nav, text="WINDOWS   /   0.0.6", bg=INK, fg="#8bdccc", font=("Segoe UI", 9, "bold")
+            self.nav, text="WINDOWS   /   0.0.7", bg=INK, fg="#8bdccc", font=("Segoe UI", 9, "bold")
         ).pack(anchor="w", padx=20, pady=(5, 12))
         for label in (
             "空间总览",
