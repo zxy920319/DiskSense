@@ -165,6 +165,15 @@ class WorkspaceTest(unittest.TestCase):
         self.window.update()
         self.assertEqual(ui.page, HOME)
 
+    def test_no_manual_pairing_on_unconnected_desktop(self):
+        ai = self.ui.ai
+        ai.apply_status({"ok": True, "state": "unpaired"})
+        ai.open()
+        self.window.update()
+        self.assertNotIn("配对 Hub", [b.cget("text") for b in ai.connect_bar.winfo_children()])
+        self.assertNotIn("重新授权", ai.last)
+        self.assertIn("hub_connect", ai.last)
+
     def test_background_device_drives_desktop(self):
         ai = self.ui.ai
         self.ui.pick = "hub"

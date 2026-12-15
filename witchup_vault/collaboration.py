@@ -15,7 +15,7 @@ class Collaboration(DesktopStatus):
     def __init__(self, app):
         self.app = app
         self.window = self.device = self.policy = self.run = self.audit = None
-        self.status = "未配对"
+        self.status = "未连接"
         self.results = queue.Queue()
         self.waiting = False
         self.online_until = 0
@@ -188,8 +188,6 @@ class Collaboration(DesktopStatus):
         if not self.device:
             if saved:
                 add(top, "恢复连接", self.restore, "Go.TButton")
-            else:
-                add(top, "配对 Hub", self.pair, "Go.TButton")
         elif not policy:
             add(top, "选择可信仓库", self.bind, "Go.TButton")
         elif not policy.enabled:
@@ -285,36 +283,9 @@ class Collaboration(DesktopStatus):
             self.device = d
             self.status = "正在连接"
 
-    def pair(self):
-        if self.device or self.waiting:
-            raise ValueError("请先解绑并等待同步结束")
-        url = simpledialog.askstring("配对", "Hub HTTPS 地址", parent=self.window)
-        if not url:
-            return
-        if self.pairing.exists():
-            raise ValueError("请恢复已有连接或先解绑")
-        d = Device(url)
-        code = simpledialog.askstring(
-            "确认配对",
-            f"{d.origin}\n本机 {d.name} · {d.id}\n仅配对，不授权执行。请输入一次性配对码",
-            show="*",
-            parent=self.window if self.window and self.window.winfo_viewable() else self.app.w,
-        )
-        if not code:
-            return
-        d.pair(code)
-        self.device = d
-        self.status = "已配对"
-        if messagebox.askyesno(
-            "记住设备",
-            "使用 Windows 用户加密保存配对，以便重启后手动恢复并补报？不保存执行授权。",
-            parent=self.window if self.window and self.window.winfo_viewable() else self.app.w,
-        ):
-            d.remember(self.pairing)
-
     def bind(self):
         if not self.device or self.policy:
-            raise ValueError("请先配对，变更仓库需解绑")
+            raise ValueError("请先恢复连接，变更仓库需解绑")
         key = simpledialog.askstring("项目", "Hub 项目标识", parent=self.window)
         if not key:
             return
@@ -402,7 +373,7 @@ class Collaboration(DesktopStatus):
         if self.device:
             self.device._token = None
         self.device = self.policy = None
-        self.status = "未配对"
+        self.status = "未连接"
 
     def refresh(self):
         p = self.policy
@@ -580,10 +551,10 @@ class Collaboration(DesktopStatus):
             agent = str(e)
         lines = [
             "设备连接",
-            f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "尚未连接 Hub，恢复连接后需重新授权。",
+            f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "后台尚未连接 Hub。",
         ]
         if not d:
-            lines.append("配对后先选择可信仓库，再手动启用 Codex。磁盘管理可独立使用。")
+            lines.append("让 Codex 用 vault hub_connect 检查已有统一设备。磁盘管理可独立使用。")
         lines.extend(["", "本机 Agent", f"Codex  ·  {agent}"])
         if p:
             lines.extend(

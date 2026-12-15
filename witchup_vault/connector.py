@@ -3,7 +3,6 @@
 import json
 import threading
 import time
-import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,8 +18,6 @@ ACTIONS = (
     "hub_scope",
     "hub_check",
     "hub_attach",
-    "hub_prepare",
-    "hub_pair",
     "hub_status",
     "hub_history",
     "hub_enable",
@@ -264,18 +261,6 @@ class Connector:
                 return self.status()
             if action in ("hub_check", "hub_attach"):
                 return self.attach(action, a)
-            if action == "hub_prepare":
-                p = Project.select(str(uuid.UUID(a["project"])), a["root"])
-                d = Device(a["origin"])
-                if self.config.exists():
-                    if self.project == p and self.device.origin == d.origin:
-                        return self.status()
-                    return business.reply("already_configured")
-                payload = json.dumps([d.origin, d.id, p.key, str(p.root), p.identity]).encode()
-                with self.config.open("xb") as f:
-                    f.write(win32crypt.CryptProtectData(payload, None, None, None, None, 1))
-                self.configure(d, p)
-                return self.status()
             if action == "hub_disconnect":
                 self.forget()
                 self.pairing.unlink(missing_ok=True)
@@ -286,15 +271,6 @@ class Connector:
                 return self.status()
             if not self.device:
                 return business.reply("unpaired")
-            if action == "hub_pair":
-                if hasattr(self.device, "separate") or self.device._token or self.pairing.exists():
-                    return business.reply("already_paired")
-                if a["origin"] != self.device.origin or a["device"] != self.device.id:
-                    return business.reply("wrong_device")
-                self.device.pair(a["code"])
-                self.device.remember(self.pairing)
-                self.state = "connecting"
-                return self.status()
             if action == "hub_revoke":
                 self.forget()
                 return self.status()

@@ -11,13 +11,25 @@ from unittest.mock import Mock, patch
 import win32crypt
 
 from witchup_vault import business, consent
-from witchup_vault.connector import Connector
-from witchup_vault.device import Device
+from witchup_vault.connector import ACTIONS, Connector
+from witchup_vault.device import Device, Project
 from witchup_vault.execution import Run
 
 
 def spawn(run):
     run.spawn([sys._base_executable, "-c", "import time;time.sleep(60)"], "")
+
+
+def legacy_fixture(c, origin, project, root):
+    # Simulate a pre-P13 installation without exposing a pairing command.
+    p = Project.select(project, root)
+    d = Device(origin)
+    payload = json.dumps([d.origin, d.id, p.key, str(p.root), p.identity]).encode()
+    c.config.write_bytes(win32crypt.CryptProtectData(payload, None, None, None, None, 1))
+    d._token = "z" * 43
+    d.remember(c.pairing)
+    c.configure(d, p)
+    return d
 
 
 class BackgroundHub(TestCase):
@@ -31,10 +43,8 @@ class BackgroundHub(TestCase):
         self.c = c = Connector(self.home)
         self.addCleanup(c.shutdown)
         p = str(uuid.uuid4())
-        c.dispatch("hub_prepare", {"origin": "https://hub.example", "root": str(root), "project": p})
-        d = c.device
-        d.post = Mock(return_value={"device": d.id, "token": "z" * 43})
-        c.dispatch("hub_pair", {"origin": d.origin, "device": d.id, "code": "x" * 43})
+        d = legacy_fixture(c, "https://hub.example", p, str(root))
+        d.post = Mock()
         c.online_until = time.monotonic() + 60
         c.policy.enabled = True
         self.r = {
@@ -181,12 +191,16 @@ class Unified(TestCase):
         self.assertEqual(self.connect(device=str(uuid.uuid4()))["code"], "wrong_device")
         self.assertFalse(self.c.pairing.exists())
 
+    def test_no_pairing_commands(self):
+        self.assertTrue({"hub_prepare", "hub_pair"}.isdisjoint(ACTIONS))
+        self.assertFalse(hasattr(Device, "pair"))
+
     def test_old_config_and_mismatch(self):
         self.write(Native=str(uuid.uuid4()))
         self.assertFalse(self.connect()["ok"])
         self.write(Origin="https://other.example")
         self.assertFalse(self.connect()["ok"])
-        self.c.dispatch("hub_prepare", self.args)
+        legacy_fixture(self.c, **self.args)
         before = self.c.config.read_bytes()
         self.write()
         self.assertEqual(self.connect(authorize=True)["code"], "already_configured")

@@ -23,7 +23,7 @@ class CollaborationTests(unittest.TestCase):
         (root / "test.txt").write_text("private contents")
         d = self.d = Device("https://hub.example")
         d.post = Mock(return_value={"device": d.id, "token": "a" * 32})
-        d.pair("code")
+        d._token = "a" * 32
         self.r = Request(
             "one",
             d.id,

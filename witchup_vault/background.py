@@ -373,12 +373,6 @@ def main():
             if len(sys.argv) > 2
             else {}
         )
-        if action == "hub_pair":
-            import getpass
-
-            if "code" in args or not sys.stdin.isatty():
-                return 1
-            args["code"] = getpass.getpass("Owner pairing code: ")
         if action == "hub_connect":
             from .consent import connect
             reply = connect(call, **args)

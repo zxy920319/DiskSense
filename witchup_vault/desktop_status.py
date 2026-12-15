@@ -75,7 +75,7 @@ class DesktopStatus:
             self.online_until = 0
             self.service = None
             self.device = self.policy = self.run = None
-            self.status = "未配对"
+            self.status = "未连接"
             self.refresh()
             return
         self.service = data
@@ -126,6 +126,8 @@ class DesktopStatus:
 
     def hub_info(self):
         if self.service is None:
+            if not self.device:
+                return "未连接", "通过 Codex 检查已有统一设备，无需配对码。"
             return (
                 "已启用 · 仍需逐次审批" if self.policy and self.policy.enabled else "关闭",
                 "旧版桌面连接仅支持 Codex 单文件只读分析。",
