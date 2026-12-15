@@ -179,3 +179,28 @@ changes 键须与分析返回的 name 一致，值为完整替换文本。只处
 触发本人验证。Windows DPAPI 加密的 review 文件包含备份，保留在数据目录中。
 中断后用 edit_status 核查，applying 或 recovering 可用 edit_rollback 恢复。
 逐文件替换，非跨文件原子事务。发生外部冲突时停止恢复，保留日志及备份，避免覆盖他人修改。
+
+### Hub 后台协作（协议 v1）
+
+仅显式配置后才向 HTTPS Hub 发起出站同步。设备身份独立于旧托盘配对。
+选用带独立 .git 目录的可信本机仓库。不要把配对码或凭据放进命令行、日志或聊天。
+
+1. 运行 `vault hub_prepare '{"origin":"https://your-hub","project":"PROJECT_UUID","root":"D:/repo"}'`，
+   取得 device。此操作不联网。用 Witchup CLI 的 vault_pair 提交申请。
+2. 仅本人客户端可在五分钟内通过 Hub approve_request 或 deny_request 决策。
+   本人在终端执行 `vault hub_pair '{"origin":"https://your-hub","device":"DEVICE_UUID"}'`，
+   按隐藏提示输入 Hub 配对码。Agent 无批准入口。
+3. `vault hub_status` 检查 online，`vault hub_enable` 开放接收请求，不代表同意执行。
+   用 Hub vault_dispatch 派发单文件 read，核对本机 pending 中的路径、提示和指纹。
+   `vault hub_review '{"id":"RUN_UUID"}'` 触发 Windows 本人验证；hub_deny 拒绝。
+   验证后文件正文和提示将交给本机 Codex 调用模型，Hub 只收事件。
+4. hub_control 传 id 及 command（pause、resume、stop）。Hub 的 vault_control 仅登记意图，
+   等设备事件确认。hub_result 按 id 取当前进程的结果。hub_revoke 撤销本机执行权限；
+   hub_disconnect 清除本机配对。Hub 端撤销由本人完成。
+5. 重启只恢复 DPAPI 配对和未确认事件，不自动恢复授权或重新运行中断任务。
+   断线超过 12 秒停止活动任务。同步按事件 ID 回执去重。旧桌面协作与后台请勿对同一设备重复配对。
+
+Hub v1 目前未向设备传递会话 UUID，因此实际远程请求仅允许一次性批准。
+当协议提供可信 session 字段时，hub_review 可选 seconds 为 300 或 900，仅相同来源、
+设备、项目、会话、发起人、工单、文件、内容摘要、动作、提示词复用，不延长原期限。
+多文件和写入只通过本地 API 提供。当前 Hub 不接收正文或完整分析答案。

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import win32crypt
 
-from . import core, business, edits
+from . import core, business, edits, connector
 from .catalog import Catalog, Cancelled, database
 from .engine import DATA, safe
 
@@ -168,6 +168,7 @@ class Service:
                 actions=[
                     *business.ACTIONS,
                     *edits.ACTIONS,
+                    *connector.ACTIONS,
                     "status",
                     "health",
                     "capabilities",
@@ -180,6 +181,8 @@ class Service:
                     "stop",
                 ],
             )
+        if action in connector.ACTIONS:
+            return self.hub.dispatch(action, args)
         if action in edits.ACTIONS:
             return edits.dispatch(action, args)
         if action in business.ACTIONS:
@@ -277,6 +280,8 @@ def serve():
         except OSError:
             return
         service = Service()
+        service.hub = connector.Connector(DATA / "hub")
+        service.hub.start()
         address = PIPE + "-" + secrets.token_hex(16)
         with Listener(address, family="AF_PIPE") as listener:
             from multiprocessing.connection import deliver_challenge, answer_challenge
@@ -314,6 +319,7 @@ def serve():
                     continue
                 except Exception as exc:
                     audit("connection_failed", reason=type(exc).__name__)
+        service.hub.shutdown()
         ENDPOINT.unlink(missing_ok=True)
         audit("stopped")
 
@@ -365,6 +371,12 @@ def main():
             if len(sys.argv) > 2
             else {}
         )
+        if action == "hub_pair":
+            import getpass
+
+            if "code" in args or not sys.stdin.isatty():
+                return 1
+            args["code"] = getpass.getpass("Owner pairing code: ")
         if action == "restart":
             reply = call("stop")
             if reply["ok"]:
