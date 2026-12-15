@@ -23,7 +23,7 @@ class InstalledDataTest(unittest.TestCase):
     def test_installed_data_survives_tool_updates(self):
         from witchup_vault.engine import installed_data
 
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LOCALAPPDATA=tmp):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LOCALAPPDATA=str(Path(tmp).resolve())):
             root = Path(tmp).resolve()
             base = root / "site-packages"
             home = root / "Witchup Vault"
