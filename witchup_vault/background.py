@@ -169,6 +169,7 @@ class Service:
                     *business.ACTIONS,
                     *edits.ACTIONS,
                     *connector.ACTIONS,
+                    "hub_connect",  # CLI orchestrates the native session
                     "status",
                     "health",
                     "capabilities",
@@ -377,7 +378,10 @@ def main():
             if "code" in args or not sys.stdin.isatty():
                 return 1
             args["code"] = getpass.getpass("Owner pairing code: ")
-        if action == "restart":
+        if action == "hub_connect":
+            from .consent import connect
+            reply = connect(call, **args)
+        elif action == "restart":
             reply = call("stop")
             if reply["ok"]:
                 for _ in range(100):

@@ -6,15 +6,18 @@ import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+
 import win32crypt
 
-from . import business, edits, ops
+from . import business, consent, edits
 from .device import Device, Project, codex
 from .execution import Run
 from .permissions import Permissions, Request
 from .sync import Audit
 
 ACTIONS = (
+    "hub_check",
+    "hub_attach",
     "hub_prepare",
     "hub_pair",
     "hub_status",
@@ -45,7 +48,7 @@ class Connector:
         self.hashes = {}
         if self.config.exists():
             try:
-                origin, device, key, path, identity = json.loads(
+                origin, device, key, path, identity, *bundle = json.loads(
                     win32crypt.CryptUnprotectData(self.config.read_bytes(), None, None, None, 1)[1]
                 )
                 project = Project.select(key, path)
@@ -53,7 +56,11 @@ class Connector:
                     raise ValueError
                 d = Device(origin)
                 d.id = device
-                if self.pairing.exists():
+                if bundle:
+                    if len(bundle) != 1 or type(bundle[0]) is not bool or self.pairing.exists():
+                        raise ValueError
+                    d = consent.restore(origin, device, bundle[0])
+                elif self.pairing.exists():
                     d = Device.restore(self.pairing)
                     if d.id != device or d.origin != origin:
                         raise ValueError
@@ -119,6 +126,9 @@ class Connector:
     def status(self):
         return business.reply(
             state=self.state,
+            unified=hasattr(self.device, "separate"),
+            use_device_flag=getattr(self.device, "separate", False),
+            manage=self.device.origin + "/owner/" if self.device else None,
             device=self.device.id if self.device else None,
             project=self.project.key if self.project else None,
             online=time.monotonic() < self.online_until,
@@ -133,10 +143,59 @@ class Connector:
             lease_until=self.lease[1] if self.lease else None,
         )
 
+    def attach(self, action, a):
+        p = Project.select(consent.uid(a["project"]), a["root"])
+        address = consent.origin(a["origin"])
+        if self.pairing.exists() or (
+            self.config.exists()
+            and (self.project != p or not hasattr(self.device, "separate") or self.device.origin != address)
+        ):
+            return business.reply("already_configured")
+        if action == "hub_check":
+            return self.status()
+        key, separate = a["device"], a["separate"]
+        if type(separate) is not bool:
+            return business.reply("wrong_device")
+        if self.device:
+            if self.device.id != key or self.device.separate != separate:
+                return business.reply("wrong_device")
+            if not self.device._token:
+                return business.reply("revoked")
+            d = self.device
+        else:
+            try:
+                d = consent.restore(address, key, separate)
+            except Exception:
+                return business.reply("vault_device_unavailable")
+        try:
+            if self.device:
+                self.exchange()
+                if not d._token:
+                    return business.reply("revoked")
+            else:
+                result = d.post("sync", {"device": key, "project": p.key, "agents": [], "events": []})
+                if result.get("device") != key or result.get("ack") != []:
+                    return business.reply("sync_mismatch")
+        except PermissionError:
+            return business.reply("revoked")
+        except Exception:
+            return business.reply("sync_unavailable", required="/api/vault/v1/sync")
+        if not self.device:
+            payload = json.dumps([address, key, p.key, str(p.root), p.identity, separate]).encode()
+            with self.config.open("xb") as f:
+                f.write(win32crypt.CryptProtectData(payload, None, None, None, None, 1))
+            self.configure(d, p)
+            self.recover()
+            self.online_until = time.monotonic() + 12
+            self.state = "online"
+        return self.status()
+
     def dispatch(self, action, a):
         with self.lock:
             if action == "hub_status":
                 return self.status()
+            if action in ("hub_check", "hub_attach"):
+                return self.attach(action, a)
             if action == "hub_prepare":
                 p = Project.select(str(uuid.UUID(a["project"])), a["root"])
                 d = Device(a["origin"])
@@ -160,7 +219,7 @@ class Connector:
             if not self.device:
                 return business.reply("unpaired")
             if action == "hub_pair":
-                if self.device._token or self.pairing.exists():
+                if hasattr(self.device, "separate") or self.device._token or self.pairing.exists():
                     return business.reply("already_paired")
                 if a["origin"] != self.device.origin or a["device"] != self.device.id:
                     return business.reply("wrong_device")

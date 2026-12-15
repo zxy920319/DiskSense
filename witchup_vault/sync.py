@@ -69,8 +69,8 @@ class Audit:
             batch = [
                 dict(row)
                 for row in db.execute(
-                    "SELECT event,execution,task,project,state,at FROM events WHERE device=? AND sent=0 ORDER BY rowid LIMIT 50",
-                    (d.id,),
+                    "SELECT event,execution,task,project,state,at FROM events WHERE device=? AND project=? AND sent=0 ORDER BY rowid LIMIT 50",
+                    (d.id, p.project.key if p else None),
                 )
             ]
         result = d.post(
