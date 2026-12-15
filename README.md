@@ -112,6 +112,9 @@ python start.py
 
 Windows 源码环境运行 `python -m witchup_vault.background start`，安装 Python 包后可用
 `vault start`。首次运行不会自动扫描。GUI 启动会连接或唤起同一服务，关闭后服务保留。
+新安装的 Python 工具默认在 `%LOCALAPPDATA%\Witchup Vault\data` 存储状态。已有 `site-packages/data` 时保持原位置，重装工具前请先停服务并备份这个目录。
+与独立 EXE 共用服务时，先确认数据目录和备份，再把 EXE 所在目录的绝对路径写入 `%LOCALAPPDATA%\Witchup Vault\desktop-directory.txt`（UTF-8）。此设置优先于工具目录，不会合并或迁移数据。目标必须已有 EXE 和数据目录，不可用时停止，避免误启第二个服务。源码环境仍使用仓库自己的 data。
+
 使用 `status`、`capabilities`、`health`、`snapshot`、`restart`、`stop` 查询控制。
 服务忙时停止返回 busy。登录启动默认关闭，可执行 `vault startup '{"enable":true}'` 开启。
 定时巡检、告警和旧协作窗口的生命周期仍由桌面端管理。
