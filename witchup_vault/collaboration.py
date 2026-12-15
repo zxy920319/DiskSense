@@ -5,12 +5,13 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+from .desktop_status import DesktopStatus
 from .device import Device, Project, codex
 from .execution import Run
 from .permissions import ACTIONS, Permissions, Request
 
 
-class Collaboration:
+class Collaboration(DesktopStatus):
     def __init__(self, app):
         self.app = app
         self.window = self.device = self.policy = self.run = self.audit = None
@@ -24,10 +25,16 @@ class Collaboration:
             app.header, textvariable=self.summary, command=self.open, style="On.TButton"
         )
         self.indicator.pack(side="right", padx=8)
+        self.init_status()
         if not app.testing:
             app.w.after(500, self.tick)
 
     def alive(self):
+        if self.service is not None:
+            return bool(
+                self.run
+                and self.run.state in ("running", "paused", "starting", "residual", "control_failed")
+            )
         return self.run and self.run.process and self.run.process.poll() is None
 
     def safe(self, fn):
@@ -77,7 +84,7 @@ class Collaboration:
             return
         from .sync import Audit
 
-        if not self.audit:
+        if self.service is None and not self.audit:
             self.audit = Audit()
         w = self.window = tk.Toplevel(self.app.w)
         w.title("Witchup Vault · 本机协作与权限中心")
@@ -89,9 +96,7 @@ class Collaboration:
         head = ttk.Frame(w, padding=(20, 16))
         head.pack(fill="x")
         ttk.Label(head, text="执行与权限", font=(FONT, 16, "bold")).pack(side="left")
-        self.skill_button = ttk.Button(
-            head, text="安装或更新 Witchup Skill", command=self.sync_skill
-        )
+        self.skill_button = ttk.Button(head, text="安装或更新 Witchup Skill", command=self.sync_skill)
         self.skill_button.pack(side="left", padx=12)
         ttk.Label(head, textvariable=self.summary, foreground=ACCENT).pack(side="right")
         self.connect_bar = ttk.Frame(w, padding=(20, 0, 20, 12))
@@ -144,9 +149,15 @@ class Collaboration:
         run = self.run
         active = bool(self.alive())
         paused = self.paused()
-        saved = self.pairing.exists()
+        if self.service is None and not self.audit:
+            from .sync import Audit
+
+            self.audit = Audit()
+        saved = self.service is None and self.pairing.exists()
         allowed = self.can_approve(r)
         key = (
+            self.service is not None,
+            self.status,
             bool(self.device),
             saved,
             bool(policy),
@@ -172,6 +183,8 @@ class Collaboration:
                 side="left", padx=(0, 7)
             )
 
+        if self.service is not None:
+            return self.service_controls(add, r)
         if not self.device:
             if saved:
                 add(top, "恢复连接", self.restore, "Go.TButton")
@@ -218,6 +231,12 @@ class Collaboration:
     def review(self, request, seconds):
         if request != self.pending():
             raise ValueError("请求已变化，请重新核对。")
+        if self.service is not None:
+            if seconds is None:
+                return self.query("hub_deny", id=request.id)
+            if seconds != 0 or not self.can_approve(request):
+                raise ValueError("请求未就绪，请重新核对。")
+            return self.query("hub_review", id=request.id)
         self.decide(seconds)
 
     def confirm_disconnect(self):
@@ -240,9 +259,13 @@ class Collaboration:
         box.configure(state="disabled")
 
     def history(self):
+        if self.service is not None:
+            return self.query("hub_history")
         self.dialog("本机活动 · 最近 500 条", self.audit.history())
 
     def answer(self):
+        if self.service is not None and self.run:
+            return self.query("hub_result", id=self.run.r.id)
         if self.run and self.run.answer:
             self.dialog("Codex 输出 · 仅本机可见", self.run.answer)
 
@@ -345,12 +368,16 @@ class Collaboration:
                 self.app.message.set("Codex 已启动 · " + r.task)
 
     def control(self, pause):
+        if self.service is not None and self.run:
+            return self.query("hub_control", id=self.run.r.id, command="pause" if pause else "resume")
         if self.alive():
             self.run.control(pause)
             self.run.remote_paused = False
             self.run.local_paused = pause
 
     def stop(self):
+        if self.service is not None and self.run:
+            return self.query("hub_control", id=self.run.r.id, command="stop")
         if self.alive():
             self.run.stop()
 
@@ -363,6 +390,8 @@ class Collaboration:
                 self.stop()
 
     def disconnect(self, forget=True):
+        if self.service is not None:
+            return
         if self.policy:
             self.policy.enabled = False
             self.revoke()
@@ -381,6 +410,8 @@ class Collaboration:
         r = self.pending()
         run = self.run
         status = self.execution_label() if run else ("AI 已启用" if p and p.enabled else "AI 关闭")
+        if self.service is not None and not self.alive():
+            status = "Codex 已启用" if p and p.enabled else "Codex 未启用" if p else "状态未知"
         task = f" · {run.r.task[:16]}" if self.alive() else ""
         summary = f"{self.status} · {status}{task} · 待批 {len(p.pending) if p else 0}"
         if len(summary) > 56:
@@ -403,39 +434,10 @@ class Collaboration:
         if not self.window or self.window.state() == "withdrawn":
             return
         self.controls_for(r)
-        try:
-            agent = str(codex())
-        except ValueError as e:
-            agent = str(e)
-        lines = [
-            "设备连接",
-            f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "尚未连接 Hub，恢复连接后需重新授权。",
-        ]
-        if not d:
-            lines.append("配对后先选择可信仓库，再手动启用 Codex。磁盘管理可独立使用。")
-        lines.extend(["", "本机 Agent", f"Codex  ·  {agent}"])
-        if p:
-            lines.extend(
-                [
-                    f"项目  ·  {p.project.key}    {p.project.root}",
-                    "权限来自本机审批，限原请求使用，期限结束自动停止。",
-                ]
-            )
-            for action, label in ACTIONS.items():
-                grants = [
-                    g for g in p.grants.values() if g.request.action == action and g.until > time.time()
-                ]
-                lines.append(
-                    label
-                    + "  ·  "
-                    + (
-                        "，".join(
-                            f"{g.request.task} {'仅本次' if g.once else '限时'} 至 {time.strftime('%H:%M:%S', time.localtime(g.until))} 已用 {g.uses}"
-                            for g in grants
-                        )
-                        or ("未授权" if action == "read" else "不支持，强制拒绝")
-                    )
-                )
+        if self.service is not None:
+            lines = self.service_lines()
+        else:
+            lines = self.legacy_lines(d, p)
         if run:
             a = run.r
             lines.extend(
@@ -458,7 +460,7 @@ class Collaboration:
                     f"来自 Hub 的提示  {r.prompt!r}",
                 ]
             )
-            lines.append("仅授权当前请求，限时授权不能跨任务复用。")
+            lines.append("批准仅适用于当前请求。")
             if not self.can_approve(r):
                 lines.append(
                     "当前动作不受支持，只能拒绝。"
@@ -483,6 +485,8 @@ class Collaboration:
 
     def tick(self):
         self.app.w.after(500, self.tick)
+        if self.service is not None:
+            return
         try:
             if self.run and self.run.process:
                 self.run.poll()
@@ -568,3 +572,39 @@ class Collaboration:
                 self.results.put((d, p, result))
 
             threading.Thread(target=worker, daemon=True).start()
+
+    def legacy_lines(self, d, p):
+        try:
+            agent = str(codex())
+        except ValueError as e:
+            agent = str(e)
+        lines = [
+            "设备连接",
+            f"Hub  ·  {d.origin}    {d.name} / {d.id}" if d else "尚未连接 Hub，恢复连接后需重新授权。",
+        ]
+        if not d:
+            lines.append("配对后先选择可信仓库，再手动启用 Codex。磁盘管理可独立使用。")
+        lines.extend(["", "本机 Agent", f"Codex  ·  {agent}"])
+        if p:
+            lines.extend(
+                [
+                    f"项目  ·  {p.project.key}    {p.project.root}",
+                    "权限来自本机审批，限原请求使用，期限结束自动停止。",
+                ]
+            )
+            for action, label in ACTIONS.items():
+                grants = [
+                    g for g in p.grants.values() if g.request.action == action and g.until > time.time()
+                ]
+                lines.append(
+                    label
+                    + "  ·  "
+                    + (
+                        "，".join(
+                            f"{g.request.task} {'仅本次' if g.once else '限时'} 至 {time.strftime('%H:%M:%S', time.localtime(g.until))} 已用 {g.uses}"
+                            for g in grants
+                        )
+                        or ("未授权" if action == "read" else "不支持，强制拒绝")
+                    )
+                )
+        return lines

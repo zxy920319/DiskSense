@@ -164,3 +164,85 @@ class WorkspaceTest(unittest.TestCase):
         ui.show(HOME)
         self.window.update()
         self.assertEqual(ui.page, HOME)
+
+    def test_background_device_drives_desktop(self):
+        ai = self.ui.ai
+        self.ui.pick = "hub"
+        data = dict(
+            ok=True,
+            state="online",
+            online=True,
+            unified=True,
+            enabled=True,
+            manage="https://hub.example/owner/",
+            device="demo",
+            project="project",
+            read_scope={"directory": "D:/sample", "checkout": "D:/repo"},
+        )
+        ai.apply_status(data)
+        ai.open()
+        self.window.update()
+        self.assertIn("在线", ai.summary.get())
+        self.assertIn("统一设备", ai.last)
+        self.assertIn("D:/sample", ai.last)
+        self.assertNotIn("未配对", ai.last)
+        self.assertNotIn("配对 Hub", [b.cget("text") for b in ai.connect_bar.winfo_children()])
+        labels = [
+            w.cget("text") for w in descendants(self.ui.inspector) if w.winfo_class() in ("Label", "TLabel")
+        ]
+        self.assertIn("https://hub.example", labels)
+        self.assertIn("已启用 · 设备授权", labels)
+        ai.apply_status(dict(data, read_scope=None))
+        self.assertIn("单次确认", ai.last)
+        ai.apply_status(dict(data, online=False, state="offline"))
+        self.assertIn("离线", ai.summary.get())
+        self.assertNotIn("重新授权", ai.last)
+        ai.apply_status(dict(data, state="revoked", online=False, enabled=False))
+        self.assertIn("授权已失效", ai.last)
+        ai.apply_status(dict(ok=False, code="offline"))
+        self.assertIn("后台不可用", ai.last)
+        self.assertNotIn("配对 Hub", [b.cget("text") for b in ai.connect_bar.winfo_children()])
+        ai.apply_status(data)
+        self.assertIn("在线", ai.last)
+        with patch.object(ai, "sync") as direct:
+            ai.tick()
+            direct.assert_not_called()
+
+    def test_service_controls_use_backend_only(self):
+        ai = self.ui.ai
+        data = dict(
+            ok=True,
+            state="online",
+            online=True,
+            unified=True,
+            enabled=True,
+            manage="https://hub.example/owner/",
+            device="demo",
+            project="project",
+            execution="job",
+            execution_state="paused",
+            remote_paused=True,
+        )
+        ai.apply_status(data)
+        ai.open()
+        with patch.object(ai, "query") as submit:
+            ai.control(False)
+            submit.assert_called_once_with("hub_control", id="job", command="resume")
+            ai.stop()
+            submit.assert_called_with("hub_control", id="job", command="stop")
+            ai.disconnect(forget=False)
+            self.assertEqual(submit.call_count, 2)
+            self.assertTrue(ai.policy.enabled)
+            r = dict(
+                id="one",
+                file="one.txt",
+                prompt="inspect",
+                task="demo",
+                actor="tester",
+                action="read",
+                expires=time.time() + 120,
+            )
+            ai.apply_status(dict(data, execution=None, pending=[r]))
+            self.assertEqual(len(ai.decision_bar.winfo_children()), 2)
+            ai.review(ai.pending(), 0)
+            submit.assert_called_with("hub_review", id="one")
