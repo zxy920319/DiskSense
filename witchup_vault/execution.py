@@ -1,4 +1,5 @@
 import os
+import hashlib
 import subprocess
 import tempfile
 import time
@@ -64,6 +65,11 @@ class Run:
 
     def launch(self):
         content = snapshot(self.policy, self.r)
+        if (
+            hasattr(self, "approved_hash")
+            and hashlib.sha256(content.encode("utf8")).hexdigest() != self.approved_hash
+        ):
+            raise PermissionError("审批后文件内容变化")
         args = [
             str(codex()),
             "exec",
