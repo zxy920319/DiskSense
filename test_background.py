@@ -84,6 +84,13 @@ start.main()""",
         assert cli("snapshot")["snapshot"]["id"] == job["snapshot"]["id"]
         assert len(cli("files", sort="added", min_size=1)["items"]) == 3
         assert cli("history")["items"][0]["mode"] == "full"
+        sample = base / "review"
+        sample.mkdir()
+        for name in ("one.txt", "two.txt"):
+            (sample / name).write_text("sample")
+        assert cli("project_save", project="example", root=str(sample))["ok"]
+        analysis = cli("analyze", project="example", files=["one.txt", "two.txt"])
+        assert analysis["duplicate_groups"] == 1 and analysis["lines"] == 2, analysis
         assert cli("revoke")["ok"]
         fresh = endpoint.read_bytes()
         assert fresh != old

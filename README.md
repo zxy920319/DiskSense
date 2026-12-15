@@ -154,3 +154,28 @@ vault cleanup_preview '{"project":"demo"}'
 
 first_seen 记录该路径首次进入索引的时刻，不推断实际创建日期。目录查询与预览使用上次扫描清单，
 操作前重验实际文件。本人验证使用 Windows UserConsentVerifier，服务会等待至多 60 秒。
+
+### 多文件分析与写入
+
+先用 project_save 登记普通项目目录。analyze 接受相对路径 files 数组，或在扫描后使用
+directory、name、type、path、since、before、min_size、max_size 选择清单。按 next_offset
+取下一页。每批最多 12 个 UTF-8 文本，每个最多 64 KiB，批量原文最多 120000 字节。
+返回行数、大小、SHA-256、重复分组数和 analysis。contents=true 需 Windows 本人验证。
+默认不发送任何文件到 Hub 或外部模型。隐藏项、敏感名称、常见密钥模式、特殊路径、
+链接及受保护目录会被拒绝或跳过。模式检查无法识别任意秘密，只登记适合处理的目录。
+
+```powershell
+vault analyze '{"project":"demo","files":["a.txt","b.txt"]}'
+vault edit_preview -
+vault edit_apply '{"project":"demo","id":"PLAN_ID"}'
+vault edit_status '{"project":"demo","id":"PLAN_ID"}'
+vault edit_rollback '{"project":"demo","id":"PLAN_ID"}'
+```
+
+用 - 从标准输入读取 UTF-8 JSON，避免正文进入命令历史。edit_preview 输入示例
+`{"project":"demo","id":"ANALYSIS_ID","changes":{"a.txt":"new text"}}`。
+changes 键须与分析返回的 name 一致，值为完整替换文本。只处理已存在文件。本人验证后
+返回统一 diff 和 plan，核对方案 ID 和内容后再执行。方案 15 分钟有效，写入与回滚分别
+触发本人验证。Windows DPAPI 加密的 review 文件包含备份，保留在数据目录中。
+中断后用 edit_status 核查，applying 或 recovering 可用 edit_rollback 恢复。
+逐文件替换，非跨文件原子事务。发生外部冲突时停止恢复，保留日志及备份，避免覆盖他人修改。
