@@ -8,6 +8,10 @@ Witchup Vault is a Windows x64 desktop tool with a Chinese interface. Review dis
 
 [Previous overview with synthetic data](assets/overview.png)
 
+## Witchup Skill
+
+Use the Skill button in Execution and Permissions or run `python start.py --sync-skill`. Vault calls `~/.local/bin/witchup.exe skill sync`. Update the CLI first for new content. Known legacy files are backed up in place as previous-*.bak. Review unknown variants manually. Installation grants no access.
+
 ## First scan
 
 1. Download the Windows x64 ZIP from Releases. Extract it into a writable, private folder. The executable is unsigned.

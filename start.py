@@ -8,6 +8,13 @@ if not getattr(sys, "frozen", False):
 
 
 def main():
+    if sys.argv[1:] == ["--sync-skill"]:
+        from witchup_vault.skill import sync_skill
+        ok, message = sync_skill()
+        if sys.stdout is not None:
+            print(message)
+        raise SystemExit(0 if ok else 1)
+
     from witchup_vault import background
     if "--service" in sys.argv:
         return background.serve()
