@@ -126,3 +126,31 @@ vault scan '{"roots":["D:/samples"],"id":"sample-2"}'
 扫描记录和服务审计位于本机数据目录。损坏的索引改名保留，下次指定范围重新建立；快照另存最近成功副本。
 Windows 命名管道使用随机地址、双向身份验证与 JSON 字节帧。DPAPI 限当前 Windows 用户，revoke 轮换连接密钥，
 同一用户下有数据目录访问权的进程仍可重新连接。不会向 Hub 上传本机清单。服务不主动监听 TCP。
+
+### GUI 与本机 JSON 命令对照
+
+命令格式为 `vault 动作 'JSON对象'`，也可用 `python -m witchup_vault.background` 代替 vault。
+以下接口共享当前用户的本机数据。时间筛选用 Unix 秒，文件 modified 字段为纳秒。分页从 offset 0 开始，limit 最多 200。
+
+| 桌面功能 | 无界面动作 | 范围和限制 |
+| --- | --- | --- |
+| 设备、磁盘 | device | 当前设备名、各盘总量、已用、可用字节 |
+| 目录与文件、空间地图 | tree、files | parent 取直接子项；project 限项目；path、name、type、min_size、max_size、since、before、added_since 组合筛选。sort 可选 size、time、added |
+| 扫描设置 | project_save、projects、project_archive | project 为名称，root 为绝对目录；更新、归档须附当前 version。只维护扫描范围，不登记工作树回收 |
+| 扫描进度 | scan、job、cancel | 传 project 或 roots 目录/盘符数组，默认增量。mode=full 全扫；options.deep=true 启用查重 |
+| 空间总览、趋势、重复文件 | snapshot、history、growth、duplicates | history 列历次范围和计数；growth 和 duplicates 取最近的分析结果。查重默认阈值 16 MiB |
+| 清理预览 | cleanup_preview | 可限定 project。仅原有临时目录或白名单中符合年龄和扩展名策略的文件 |
+| 隔离与恢复 | cleanup_apply、quarantine、restore | 将一项原始 items 对象作为 ticket、对应 plans 值作为 plan。恢复传隔离 id。Windows 本人验证失败或不可用时拒绝，不支持永久删除 |
+| 操作记录 | log、operation | 后者按 operation 值作为 id 回读；同一已执行方案不会再次隔离 |
+| 工作树回收、依赖迁移、模型下载、Docker、AI 环境、巡检设置 | 仍在桌面 | 不通过通用命令执行脚本、删除容器或修改系统配置 |
+
+```powershell
+vault project_save '{"project":"demo","root":"D:/samples"}'
+vault scan '{"project":"demo","id":"demo-inventory"}'
+vault job '{"id":"demo-inventory"}'
+vault files '{"project":"demo","min_size":104857600,"sort":"added","limit":10}'
+vault cleanup_preview '{"project":"demo"}'
+```
+
+first_seen 记录该路径首次进入索引的时刻，不推断实际创建日期。目录查询与预览使用上次扫描清单，
+操作前重验实际文件。本人验证使用 Windows UserConsentVerifier，服务会等待至多 60 秒。

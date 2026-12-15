@@ -16,7 +16,7 @@ from pathlib import Path
 
 import win32crypt
 
-from . import core
+from . import core, business
 from .catalog import Catalog, Cancelled, database
 from .engine import DATA, safe
 
@@ -86,7 +86,7 @@ def call(action, **args):
         key = win32crypt.CryptUnprotectData(base64.b64decode(ep["key"]), None, None, None, 1)[1]
         with Client(address, family="AF_PIPE", authkey=key) as conn:
             conn.send_bytes(json.dumps(dict(action=action, **args)).encode())
-            if not conn.poll(10):
+            if not conn.poll(75):
                 return result("timeout")
             return json.loads(conn.recv_bytes(LIMIT))
     except Exception:
@@ -166,6 +166,7 @@ class Service:
                 snapshot=self.data,
                 running=[k for k, j in self.jobs.items() if j["state"] == "running"],
                 actions=[
+                    *business.ACTIONS,
                     "status",
                     "health",
                     "capabilities",
@@ -178,6 +179,8 @@ class Service:
                     "stop",
                 ],
             )
+        if action in business.ACTIONS:
+            return business.dispatch(action, args)
         if action == "snapshot":
             return result(snapshot=self.data)
         if action == "stop":
@@ -204,6 +207,10 @@ class Service:
             return result(job=job)
         if action != "scan":
             return result("unknown_action")
+        if "project" in args:
+            if "options" in args or "roots" in args:
+                return result("invalid_scope")
+            args["roots"] = [str(business.scope(args))]
         roots = args.get("roots", [])
         if not isinstance(roots, list) or len(roots) > 32:
             return result("invalid_scope")

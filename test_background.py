@@ -80,6 +80,10 @@ start.main()""",
             counts.append(cli("health")["full_scans"])
         endpoint = base / "data/endpoint.json"
         old = endpoint.read_bytes()
+        assert cli("device")["disks"]
+        assert cli("snapshot")["snapshot"]["id"] == job["snapshot"]["id"]
+        assert len(cli("files", sort="added", min_size=1)["items"]) == 3
+        assert cli("history")["items"][0]["mode"] == "full"
         assert cli("revoke")["ok"]
         fresh = endpoint.read_bytes()
         assert fresh != old
