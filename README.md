@@ -185,6 +185,22 @@ changes 键须与分析返回的 name 一致，值为完整替换文本。只处
 仅显式配置后才向 HTTPS Hub 发起出站同步。设备身份独立于旧托盘配对。
 选用带独立 .git 目录的可信本机仓库。不要把配对码或凭据放进命令行、日志或聊天。
 
+### P13 统一设备连接
+
+在真实 Codex 会话和有分支的工作目录中，先启动 Vault 后台，再运行
+`vault hub_connect '{"origin":"https://your-hub","project":"PROJECT_UUID","root":"D:/repo"}'`。
+默认只发现当前用户的 Vault 设备。多台时用 device 指定返回的 UUID。成功结果包含 Hub 项目权限、
+到期时间、设备、use_device_flag 与本人管理地址。项目权限不授予本地文件访问权。
+
+仅首次返回 consent_required 时，在同一 JSON 加入 `"authorize":true`。需要支持 projects、
+connect 和 --project 的 Windows witchup.exe 与已迁移到 44 的 Hub。本人比对终端与 Hub 的
+12 位指纹，选择项目、Vault 和期限并批准。无真实会话时从 Codex 工作目录发起，不能伪造会话。
+取消、超时或兑换中断后先在 /owner/ 检查并撤销孤立设备。拒绝或关闭页面可能等待五分钟。
+后台只保存设备选择和仓库绑定，重启后重新验证。hub_disconnect 不撤销 Hub 设备。
+已有旧配置会返回 already_configured，保留原设置，不自动升级。
+
+### 旧配对兼容
+
 1. 运行 `vault hub_prepare '{"origin":"https://your-hub","project":"PROJECT_UUID","root":"D:/repo"}'`，
    取得 device。此操作不联网。用 Witchup CLI 的 vault_pair 提交申请。
 2. 仅本人客户端可在五分钟内通过 Hub approve_request 或 deny_request 决策。
