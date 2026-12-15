@@ -4,6 +4,10 @@
 
 [English](README.en.md) · [MIT](LICENSE)
 
+## Witchup Skill
+
+在「执行与权限」点击「安装或更新 Witchup Skill」，或运行 `python start.py --sync-skill`。Vault 调用本机 `~/.local/bin/witchup.exe skill sync`，仅同步该 CLI 内置版本。更新 CLI 后再同步。已知旧版会在原目录备份为 previous-*.bak，未知文件保留供检查。安装不改变设备、项目或产品权限。
+
 ## 桌面工作台
 
 按 F1 查看快捷键。Alt+Home 返回设备收件箱，Ctrl+Shift+E 打开执行与权限。表格支持 Ctrl+F 筛选与 Esc 清空。空间地图支持方向键选择、Enter 进入和退格返回。顶部展示当前任务与连接状态，离线时仍可在本机停止。Hub 无法恢复本机主动暂停的任务。

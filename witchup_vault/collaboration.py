@@ -43,6 +43,32 @@ class Collaboration:
             )
         self.refresh()
 
+    def sync_skill(self):
+        from .skill import sync_skill
+
+        if not messagebox.askokcancel(
+            "Witchup Skill",
+            "从本机 Hub CLI 安装或更新 ~/.agents/skills/witchup。"
+            "已知旧版将备份并停用，手改文件保留。此操作不改变设备授权。",
+            parent=self.window,
+        ):
+            return
+        self.skill_button.state(["disabled"])
+        results = queue.Queue()
+
+        def poll():
+            try:
+                ok, message = results.get_nowait()
+            except queue.Empty:
+                self.window.after(100, poll)
+                return
+            self.skill_button.state(["!disabled"])
+            show = messagebox.showinfo if ok else messagebox.showwarning
+            show("Witchup Skill", message, parent=self.window)
+
+        threading.Thread(target=lambda: results.put(sync_skill()), daemon=True).start()
+        poll()
+
     def open(self):
         if self.window:
             self.window.deiconify()
@@ -63,6 +89,10 @@ class Collaboration:
         head = ttk.Frame(w, padding=(20, 16))
         head.pack(fill="x")
         ttk.Label(head, text="执行与权限", font=(FONT, 16, "bold")).pack(side="left")
+        self.skill_button = ttk.Button(
+            head, text="安装或更新 Witchup Skill", command=self.sync_skill
+        )
+        self.skill_button.pack(side="left", padx=12)
         ttk.Label(head, textvariable=self.summary, foreground=ACCENT).pack(side="right")
         self.connect_bar = ttk.Frame(w, padding=(20, 0, 20, 12))
         self.connect_bar.pack(fill="x")
