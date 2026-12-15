@@ -22,6 +22,7 @@ ACTIONS = (
     "hub_prepare",
     "hub_pair",
     "hub_status",
+    "hub_history",
     "hub_enable",
     "hub_review",
     "hub_deny",
@@ -151,6 +152,11 @@ class Connector:
             else [],
             execution=self.run.r.id if self.run else None,
             execution_state=self.run.state if self.run else None,
+            root=str(self.project.root) if self.project else None,
+            task=self.run.r.task if self.run else None,
+            file=self.run.r.file if self.run else None,
+            local_paused=bool(self.run and self.run.local_paused),
+            remote_paused=bool(self.run and self.run.remote_paused),
             read_scope=self.lease[0] if read_scope.active(self.lease) else self.directory,
             lease_until=self.lease[1] if self.lease else None,
         )
@@ -252,6 +258,8 @@ class Connector:
         if action == "hub_scope":
             return self.authorize_directory(a)
         with self.lock:
+            if action == "hub_history":
+                return business.reply(history=self.audit.history())
             if action == "hub_status":
                 return self.status()
             if action in ("hub_check", "hub_attach"):

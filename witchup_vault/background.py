@@ -334,6 +334,7 @@ def ensure():
         cmd.append(str(Path(__file__).parent.parent / "start.py"))
     subprocess.Popen(
         cmd + ["--service"],
+        env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
         creationflags=subprocess.CREATE_NO_WINDOW,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

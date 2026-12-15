@@ -283,7 +283,16 @@ class Workspace:
         req = ai.pending()
         run = ai.run
         state = ai.execution_label() if run else ""
-        token = (req, ai.summary.get(), state, self.pick, ai.can_approve(req), id(self.inventory))
+        token = (
+            req,
+            ai.summary.get(),
+            state,
+            self.pick,
+            ai.can_approve(req),
+            id(self.inventory),
+            ai.service,
+            run.r.id if run else None,
+        )
         if self.last_items == token:
             return
         items = {}
@@ -358,16 +367,25 @@ class Workspace:
             ai.status,
             "本机协作",
             [
-                ("Hub", ai.device.origin if ai.device else "未配对"),
-                ("执行权限", "已启用 · 仍需逐次审批" if ai.policy and ai.policy.enabled else "关闭"),
+                ("Hub", ai.device.origin if ai.device else ai.status),
+                ("执行权限", ai.hub_info()[0]),
             ],
-            "配对仅建立连接。当前客户端仅支持 Codex 对单个文件的只读分析，实际派发取决于 Hub 对接状态。",
+            ai.hub_info()[1],
             "打开权限中心",
             ai.open,
         )
         if self.pick not in items:
             self.pick = next(iter(items))
-        self.last_items = (req, ai.summary.get(), state, self.pick, ai.can_approve(req), id(self.inventory))
+        self.last_items = (
+            req,
+            ai.summary.get(),
+            state,
+            self.pick,
+            ai.can_approve(req),
+            id(self.inventory),
+            ai.service,
+            run.r.id if run else None,
+        )
         for parent in (self.feed, self.inspector):
             for child in parent.winfo_children():
                 child.destroy()

@@ -345,7 +345,7 @@ class Monitor:
         self.w.withdraw()
 
     def close_window(self):
-        if self.ai.device:
+        if self.ai.device and self.ai.service is None:
             answer = messagebox.askyesnocancel(
                 "本机协作", "是否继续在托盘运行？选择否将停止任务并退出，取消则返回。"
             )
@@ -358,7 +358,11 @@ class Monitor:
     def quit(self):
         if self.busy:
             return messagebox.showinfo("工作进行中", "请等当前操作完成再退出。")
-        if self.ai.alive() and not messagebox.askyesno("退出", "停止运行中的 Codex 并退出？"):
+        if (
+            self.ai.service is None
+            and self.ai.alive()
+            and not messagebox.askyesno("退出", "停止运行中的 Codex 并退出？")
+        ):
             return
         try:
             self.ai.disconnect(forget=False)
