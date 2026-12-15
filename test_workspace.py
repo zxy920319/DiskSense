@@ -19,6 +19,32 @@ def descendants(parent):
         yield from descendants(child)
 
 
+class InstalledDataTest(unittest.TestCase):
+    def test_installed_data_survives_tool_updates(self):
+        from witchup_vault.engine import installed_data
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LOCALAPPDATA=tmp):
+            root = Path(tmp).resolve()
+            base = root / "site-packages"
+            home = root / "Witchup Vault"
+            home.mkdir()
+            self.assertEqual(installed_data(root), root / "data")
+            self.assertEqual(installed_data(base), home / "data")
+            (base / "data").mkdir(parents=True)
+            self.assertEqual(installed_data(base), base / "data")
+            binding = home / "desktop-directory.txt"
+            binding.write_text(str(root), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                installed_data(base)
+            (root / "Witchup Vault.exe").touch()
+            legacy = root / "DiskSense-data"
+            legacy.mkdir()
+            self.assertEqual(installed_data(base), legacy)
+            current = root / "Witchup Vault-data"
+            current.mkdir()
+            self.assertEqual(installed_data(base), current)
+
+
 class WorkspaceTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

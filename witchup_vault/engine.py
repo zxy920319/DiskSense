@@ -3,6 +3,7 @@
 import collections
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -22,7 +23,25 @@ def data_dir(root):
     return legacy if not current.exists() and legacy.is_dir() else current
 
 
-DATA = data_dir(Path(sys.executable).parent) if getattr(sys, "frozen", False) else BASE / "data"
+def installed_data(base):
+    local = base / "data"
+    if base.name.casefold() != "site-packages":
+        return local
+    # Tool installers replace site-packages. Keep new state outside that tree.
+    home = Path(os.environ["LOCALAPPDATA"]) / "Witchup Vault"
+    binding = home / "desktop-directory.txt"
+    if binding.exists():
+        from .device import canonical
+
+        root = canonical(binding.read_text(encoding="utf-8-sig").strip())
+        target = data_dir(root)
+        if not (root / "Witchup Vault.exe").is_file() or not target.is_dir():
+            raise ValueError("Vault desktop data directory unavailable")
+        return canonical(target)
+    return local if local.exists() else home / "data"
+
+
+DATA = data_dir(Path(sys.executable).parent) if getattr(sys, "frozen", False) else installed_data(BASE)
 
 W = H / ".codex/worktrees"
 D = H / "Documents/Codex"
