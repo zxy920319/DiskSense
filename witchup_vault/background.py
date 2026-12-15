@@ -381,6 +381,17 @@ def main():
         if action == "hub_connect":
             from .consent import connect
             reply = connect(call, **args)
+        elif action == "hub_scope" and args.get("mode") == "session":
+            from .consent import scope
+            info = call("hub_status")
+            if not info.get("unified") or not info.get("online") or "session" in args:
+                return 1
+            try:
+                current = scope(info["device"], info["use_device_flag"], info["project"])
+            except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+                reply = result("session_scope_unavailable")
+            else:
+                reply = call(action, session=current["session"], **args)
         elif action == "restart":
             reply = call("stop")
             if reply["ok"]:

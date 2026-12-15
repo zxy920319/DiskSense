@@ -83,28 +83,16 @@ class BackgroundHub(TestCase):
         self.assertFalse(c.live())
         self.assertEqual(c.run.state, "stopped")
 
-    def test_session_lease(self):
-        c = self.c
+    def test_legacy_session_never_proves_trust(self):
         req = dict(self.r, session=str(uuid.uuid4()))
-        c.accept({"request": req})
-        with patch.object(business, "verify_person", return_value=True):
-            c.dispatch("hub_review", {"id": req["id"], "seconds": 300})
-        c.run.stop()
-        deadline = c.lease[1]
-        c.accept({"request": dict(req, id="two")})
-        self.assertTrue(c.live())
-        self.assertEqual(c.lease[1], deadline)
-        c.run.stop()
-        c.accept({"request": dict(req, id="three", session=str(uuid.uuid4()))})
-        self.assertFalse(c.live())
-        c.lease = (c.lease[0], time.time() - 1)
-        c.tick()
-        c.accept({"request": dict(req, id="four")})
-        self.assertFalse(c.live())
-        c.dispatch("hub_revoke", {})
-        self.assertFalse(c.policy.enabled)
-        self.assertFalse(c.policy.pending)
-        self.assertFalse(c.policy.grants)
+        self.c.accept({"request": req, "trusted_execution": req["id"]})
+        self.assertFalse(self.c.live())
+        self.assertEqual(
+            self.c.dispatch("hub_review", {"id": req["id"], "seconds": 900})["code"],
+            "session_scope_unavailable",
+        )
+        self.c.dispatch("hub_revoke", {})
+        self.assertFalse(self.c.policy.pending)
 
     def test_reconnect(self):
         c = self.c
@@ -144,6 +132,7 @@ class Unified(TestCase):
                 return_value=json.dumps(
                     {
                         "device_id": self.key,
+                        "session_id": str(uuid.uuid4()),
                         "context": {
                             "project_id": self.args["project"],
                             "unified_device": True,
@@ -154,6 +143,7 @@ class Unified(TestCase):
                 ),
             )
         )
+        self.original_post = Device.post
         self.post = self.enterContext(
             patch.object(Device, "post", return_value={"device": self.key, "ack": []})
         )
@@ -244,3 +234,147 @@ class Unified(TestCase):
         self.assertTrue(self.connect(authorize=True)["online"])
         self.assertTrue(self.connect(authorize=True)["online"])
         self.assertEqual(proc.communicate.call_count, 4)
+
+    def prepare_scope(self, temporary=False):
+        self.write()
+        self.assertTrue(self.connect()["online"])
+        self.enterContext(patch.object(Run, "launch", spawn))
+        self.enterContext(patch("witchup_vault.connector.codex"))
+        self.verify = self.enterContext(patch.object(business, "verify_person", return_value=True))
+        root = Path(self.args["root"])
+        docs = root / "docs"
+        docs.mkdir()
+        (docs / "a.txt").write_text("a")
+        (docs / "b.txt").write_text("b")
+        (docs / "unsafe.txt").write_text("password=example")
+        (root / "outside.txt").write_text("outside")
+        self.session = str(uuid.uuid4())
+        args = {"directory": str(docs), "mode": "device"}
+        if temporary:
+            args.update(mode="session", seconds=900, session=self.session)
+        self.assertTrue(self.c.dispatch("hub_scope", args)["ok"])
+        self.req = {
+            "device": self.key,
+            "project": self.args["project"],
+            "session": self.session,
+            "actor": "actor",
+            "task": "review",
+            "agent": "codex",
+            "action": "read",
+            "file": "docs/a.txt",
+            "prompt": "read",
+            "expires": int(time.time()) + 1800,
+        }
+
+    def send(self, marker=True, **changes):
+        request = dict(self.req, id=str(uuid.uuid4()))
+        request.update(changes)
+        result = {"device": self.key, "request": request, "ack": []}
+        if marker:
+            result["trusted_execution"] = request["id"] if marker is True else marker
+
+        def sync(endpoint, body):
+            result["ack"] = [row["event"] for row in body["events"]]
+            return result
+
+        self.post.side_effect = sync
+        self.c.exchange()
+        return request
+
+    def test_scope_and_cross_chat(self):
+        self.prepare_scope()
+        for marker in (False, "wrong"):
+            self.send(marker)
+            self.assertFalse(self.c.live())
+        for fields in (
+            {"session": None},
+            {"file": "outside.txt"},
+            {"file": "docs/unsafe.txt"},
+            {"file": "../a.txt"},
+            {"prompt": "password=example"},
+        ):
+            self.send(**fields)
+            self.assertFalse(self.c.live())
+        first = self.send()
+        self.assertTrue(self.c.live())
+        self.c.run.stop()
+        self.send(**first)
+        self.assertFalse(self.c.live())
+        self.c.shutdown()
+        self.c = Connector(self.c.home)
+        self.addCleanup(self.c.shutdown)
+        self.assertFalse(self.c.status()["online"])
+        self.send(session=str(uuid.uuid4()), file="docs/b.txt", prompt="summarize", task="other")
+        self.assertTrue(self.c.live())
+        self.assertIn("device_scope", self.c.audit.history())
+        self.verify.assert_called_once()
+        self.c.dispatch("hub_revoke", {})
+        self.assertFalse(self.c.live())
+        self.assertFalse(self.c.scope_file.exists())
+
+    def test_temporary(self):
+        self.prepare_scope(True)
+        self.assertFalse(self.c.scope_file.exists())
+        self.send(session=str(uuid.uuid4()))
+        self.assertFalse(self.c.live())
+        self.send(session=None)
+        self.assertFalse(self.c.live())
+        deadline = self.c.lease[1]
+        self.send()
+        self.assertTrue(self.c.live())
+        self.assertEqual(self.c.policy.grants[self.c.run.r.id].until, deadline)
+        with patch.object(time, "time", return_value=deadline + 1):
+            self.c.tick()
+        self.assertFalse(self.c.live())
+        self.send()
+        self.assertFalse(self.c.live())
+
+    def test_interruption_and_revocation(self):
+        self.prepare_scope()
+        self.send()
+        self.post.side_effect = ConnectionError
+        with self.assertRaises(ConnectionError):
+            self.c.exchange()
+        self.assertFalse(self.c.live())
+        self.assertFalse(self.c.status()["online"])
+        self.send(False)
+        self.assertFalse(self.c.live())
+        self.send()
+        self.assertTrue(self.c.live())
+        self.post.side_effect = PermissionError
+        self.c.exchange()
+        self.assertEqual(self.c.state, "revoked")
+        self.assertFalse(self.c.live())
+        self.assertFalse(self.c.scope_file.exists())
+
+    def test_scope_denies_wrong_identity(self):
+        self.prepare_scope()
+        for change in (
+            {"device": str(uuid.uuid4())},
+            {"project": str(uuid.uuid4())},
+            {"agent": "other"},
+            {"action": "write"},
+            {"expires": 1},
+        ):
+            with self.assertRaises(PermissionError):
+                self.send(**change)
+            self.assertFalse(self.c.live())
+
+    def test_owner_denial_and_explicit_scope(self):
+        self.write()
+        self.connect()
+        self.enterContext(patch("witchup_vault.connector.codex"))
+        args = {"directory": self.args["root"], "mode": "session", "seconds": 900}
+        self.assertEqual(self.c.dispatch("hub_scope", args)["code"], "invalid_scope")
+        with patch.object(business, "verify_person", return_value=False):
+            args.update(mode="device", seconds=0)
+            self.assertEqual(self.c.dispatch("hub_scope", args)["code"], "denied")
+        self.assertFalse(self.c.scope_file.exists())
+        self.assertFalse(self.c.policy.enabled)
+
+    def test_http_loss_stops_work(self):
+        for status in (401, 403, 410):
+            with self.subTest(status=status), patch("witchup_vault.device.HTTPSConnection") as conn:
+                conn.return_value.getresponse.return_value.status = status
+                with self.assertRaises(PermissionError):
+                    self.original_post(Device(self.args["origin"]), "sync", {})

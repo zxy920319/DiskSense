@@ -77,7 +77,7 @@ class Permissions:
         self.pending.pop(r.id, None)
         self.audit.record(r, "expired", "vault")
 
-    def decide(self, key, seconds):
+    def decide(self, key, seconds, *, actor="owner"):
         r = self.pending.pop(key)
         if seconds is None:
             self.audit.record(r, "denied", "owner")
@@ -87,7 +87,7 @@ class Permissions:
             raise ValueError("无效期限")
         until = min(r.expires, time.time() + (seconds or 3600))
         grant = Grant(r, self.project, self.device.origin, until, seconds == 0)
-        self.audit.record(r, "once" if grant.once else "timed", "owner")
+        self.audit.record(r, "once" if grant.once else "timed", actor)
         self.grants[key] = grant
         return r
 
