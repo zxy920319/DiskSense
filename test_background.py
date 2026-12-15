@@ -1,6 +1,8 @@
 """Exercise the actual Windows service, CLI and Tk windows in a disposable checkout."""
 
 import json
+import os
+import uuid
 import shutil
 import sqlite3
 import subprocess
@@ -50,6 +52,13 @@ def exercise(base):
         initial = cli("start")
         assert initial["ok"] and not initial["snapshot"]["available"], initial
         assert cli("start")["pid"] == initial["pid"]
+        repo = base / "isolated"
+        (repo / ".git").mkdir(parents=True)
+        binding = dict(origin="https://hub.example", root=str(repo), project=str(uuid.uuid4()))
+        assert "hub_scope" in cli("capabilities")["actions"]
+        assert cli("hub_connect", **binding)["code"] == "consent_required"
+        assert cli("hub_scope", mode="device", directory=str(repo))["code"] == "unified_device_required"
+        assert cli("hub_status")["state"] == "unpaired"
         assert cli("scan", roots=["relative"])["code"] == "invalid_scope"
         assert cli("scan", roots=roots, id="one", mode="full")["ok"]
         job = finish("one")
@@ -162,4 +171,5 @@ if __name__ == "__main__":
             "witchup_vault", base / "witchup_vault", ignore=shutil.ignore_patterns("__pycache__")
         )
         shutil.copy("start.py", base)
+        os.environ["APPDATA"] = str(base / "isolated-appdata")
         exercise(base)

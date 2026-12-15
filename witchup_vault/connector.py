@@ -9,13 +9,14 @@ from types import SimpleNamespace
 
 import win32crypt
 
-from . import business, consent, edits
+from . import business, consent, edits, read_scope
 from .device import Device, Project, codex
 from .execution import Run
 from .permissions import Permissions, Request
 from .sync import Audit
 
 ACTIONS = (
+    "hub_scope",
     "hub_check",
     "hub_attach",
     "hub_prepare",
@@ -35,6 +36,10 @@ class Connector:
     def __init__(self, home):
         self.home = Path(home)
         self.home.mkdir(exist_ok=True, parents=True)
+        self.scope_file = self.home / "read-scope.dpapi"
+        self.directory = None
+        self.generation = 0
+        self.sync_lock = threading.Lock()
         self.config = self.home / "connector.dpapi"
         self.pairing = self.home / "pair.dpapi"
         self.audit = Audit(self.home / "events.sqlite")
@@ -64,7 +69,10 @@ class Connector:
                     d = Device.restore(self.pairing)
                     if d.id != device or d.origin != origin:
                         raise ValueError
+                if bundle:
+                    self.directory = read_scope.load(self.scope_file, d, project)
                 self.configure(d, project)
+                self.policy.enabled = bool(self.directory)
                 self.recover()
             except Exception:
                 self.state = "recovery_required"
@@ -110,6 +118,8 @@ class Connector:
             self.lease = None
 
     def forget(self):
+        self.generation += 1
+        self.directory = None
         self.lease = None
         self.sessions.clear()
         self.hashes.clear()
@@ -122,6 +132,7 @@ class Connector:
         if self.live():
             self.run.stop()
         self.run = None
+        self.scope_file.unlink(missing_ok=True)
 
     def status(self):
         return business.reply(
@@ -140,6 +151,7 @@ class Connector:
             else [],
             execution=self.run.r.id if self.run else None,
             execution_state=self.run.state if self.run else None,
+            read_scope=self.lease[0] if read_scope.active(self.lease) else self.directory,
             lease_until=self.lease[1] if self.lease else None,
         )
 
@@ -190,7 +202,55 @@ class Connector:
             self.state = "online"
         return self.status()
 
+    def authorize_directory(self, a):
+        with self.lock:
+            if not hasattr(self.device, "separate") or not self.device._token:
+                return business.reply("unified_device_required")
+            if self.live() or self.directory or self.lease:
+                return business.reply("revoke_scope_first")
+            if time.monotonic() >= self.online_until:
+                return business.reply("offline")
+            seconds = a.get("seconds", 0)
+            session = a.get("session")
+            if (
+                type(seconds) is not int
+                or seconds not in (0, 300, 900)
+                or bool(seconds) != bool(session)
+                or a.get("mode") != ("session" if seconds else "device")
+            ):
+                return business.reply("invalid_scope")
+            codex()
+            scope = read_scope.describe(self.device, self.project, a["directory"], session)
+            generation, policy = self.generation, self.policy
+            duration = f"{seconds}s session {session}" if session else "until revoked"
+            message = (
+                f"Vault -> Codex: send non-sensitive text files below {scope['directory']} "
+                f"for read-only analysis, {duration}. Hub {scope['origin']} "
+                f"device {scope['device']} project {scope['project']}"
+            )
+        if not business.verify_person(message):
+            return business.reply("denied")
+        with self.lock:
+            if (
+                policy is not self.policy
+                or generation != self.generation
+                or self.live()
+                or time.monotonic() >= self.online_until
+                or scope != read_scope.describe(self.device, self.project, a["directory"], session)
+            ):
+                return business.reply("stale_request")
+            if seconds:
+                self.lease = (scope, time.time() + seconds, time.monotonic() + seconds)
+            else:
+                read_scope.save(self.scope_file, scope)
+                self.directory = scope
+            self.generation += 1
+            self.policy.enabled = True
+            return self.status()
+
     def dispatch(self, action, a):
+        if action == "hub_scope":
+            return self.authorize_directory(a)
         with self.lock:
             if action == "hub_status":
                 return self.status()
@@ -241,6 +301,8 @@ class Connector:
                 if cmd == "stop":
                     self.run.stop()
                 elif cmd in ("pause", "resume"):
+                    if cmd == "resume" and time.monotonic() >= self.online_until:
+                        return business.reply("offline")
                     self.run.control(cmd == "pause")
                     self.run.local_paused = cmd == "pause"
                     self.run.remote_paused = False
@@ -266,16 +328,19 @@ class Connector:
             seconds = a.get("seconds", 0)
             if seconds not in (0, 300, 900):
                 return business.reply("invalid_duration")
-            if seconds and not self.sessions.get(r.id):
+            if seconds:
                 return business.reply("session_scope_unavailable")
+            if edits.SECRET.search(r.prompt):
+                return business.reply("sensitive_prompt")
             # Verify outside this lock so that revocation and stop remain effective.
-            policy = self.policy
+            policy, generation = self.policy, self.generation
             self.hashes[r.id] = edits.read(self.project.root, r.file)["sha256"]
             message = f"Vault → Codex · {self.device.origin} · {r.project} · {r.file} · {seconds}s · {business.digest(vars(r))[:12]}"
         approved = business.verify_person(message)
         with self.lock:
             if (
                 self.policy is not policy
+                or generation != self.generation
                 or policy.pending.get(r.id) != r
                 or time.monotonic() >= self.online_until
             ):
@@ -283,35 +348,27 @@ class Connector:
             if not approved:
                 policy.decide(r.id, None)
                 return business.reply("denied")
-            self.launch(r, seconds)
+            self.launch(r)
             return self.status()
 
-    def scope(self, r):
-        return (
-            self.device.origin,
-            r.device,
-            r.project,
-            r.actor,
-            self.sessions.get(r.id),
-            r.task,
-            r.agent,
-            r.action,
-            r.file,
-            r.prompt,
-            self.hashes.get(r.id),
-        )
-
-    def launch(self, r, seconds):
+    def launch(self, r, reusable=False):
         try:
             if r.action != "read" or not self.policy.enabled:
                 raise PermissionError
             # Reuse the local sensitive text policy before invoking the Codex sandbox.
             if edits.read(self.project.root, r.file)["sha256"] != self.hashes[r.id]:
                 raise PermissionError
-            self.policy.decide(r.id, seconds)
-            if seconds:
-                self.lease = (self.scope(r), self.policy.grants[r.id].until)
+            if time.monotonic() >= self.online_until:
+                raise PermissionError
+            actor = ("session_scope" if self.lease else "device_scope") if reusable else "owner"
+            self.policy.decide(r.id, 0, actor=actor)
+            if reusable and self.lease:
+                if not read_scope.active(self.lease):
+                    raise PermissionError
+                grant = self.policy.grants[r.id]
+                grant.until = min(grant.until, self.lease[1])
             self.run = Run(self.policy, r)
+            self.run.temporary = bool(reusable and self.lease)
             self.run.approved_hash = self.hashes[r.id]
             self.run.launch()
         except Exception:
@@ -346,33 +403,52 @@ class Connector:
             payload = dict(payload)
             session = payload.pop("session", None)
             if session:
-                session = str(uuid.UUID(session))
+                session = consent.uid(session)
             r = Request(**payload)
             if r.action != "read":
                 raise PermissionError
+            if r.id in self.policy.pending:
+                return
             self.policy.offer(r)
             if self.policy.pending.get(r.id) != r:
                 return
             self.sessions[r.id] = session
-            if session and self.lease:
-                self.hashes[r.id] = edits.read(self.project.root, r.file)["sha256"]
+            # This proof is deliberately never kept in pending requests or grants.
             if (
-                session
-                and not self.live()
-                and self.lease
-                and self.scope(r) == self.lease[0]
-                and time.time() < self.lease[1]
+                not session
+                or self.live()
+                or not r.id
+                or response.get("trusted_execution") != r.id
+                or time.monotonic() >= self.online_until
             ):
-                deadline = self.lease[1]
-                self.launch(r, 0)
-                self.policy.grants[r.id].until = min(self.policy.grants[r.id].until, deadline)
+                return
+            scope = self.lease[0] if read_scope.active(self.lease) else self.directory
+            try:
+                if not read_scope.matches(scope, self.device, self.project, r, session):
+                    return
+                self.hashes[r.id] = edits.read(self.project.root, r.file)["sha256"]
+            except (OSError, ValueError):
+                self.policy.decide(r.id, None)
+                return
+            if read_scope.matches(scope, self.device, self.project, r, session):
+                self.launch(r, reusable=True)
+
+    def offline(self):
+        self.generation += 1
+        self.online_until = 0
+        self.state = "offline"
+        self.lease = None
+        if self.live():
+            self.run.stop()
 
     def tick(self):
         with self.lock:
             if self.run and self.run.process and self.run.state not in ("stopped", "finished", "failed"):
                 self.run.poll()
-            if self.lease and time.time() >= self.lease[1]:
+            if self.lease and not read_scope.active(self.lease):
                 self.lease = None
+                if self.live() and getattr(self.run, "temporary", False):
+                    self.run.stop()
             if self.policy:
                 for k, g in list(self.policy.grants.items()):
                     if g.until <= time.time():
@@ -385,32 +461,47 @@ class Connector:
                     if time.time() >= r.expires:
                         self.policy.expire(r)
             if self.online_until and time.monotonic() >= self.online_until:
-                self.lease = None
-                if self.live():
-                    self.run.stop()
+                self.offline()
 
     def exchange(self):
         with self.lock:
-            d, p = self.device, self.policy
+            d, p, generation = self.device, self.policy, self.generation
             if not d or not d._token:
                 return
+            if not self.sync_lock.acquire(blocking=False):
+                raise BlockingIOError
+        try:
+            self.sync_once(d, p, generation)
+        finally:
+            self.sync_lock.release()
+
+    def sync_once(self, d, p, generation):
         try:
             response = self.audit.exchange(d, p)
         except PermissionError:
             with self.lock:
                 if d is self.device:
-                    self.forget()
                     d._token = None
+                    self.forget()
                     self.online_until = 0
                     self.pairing.unlink(missing_ok=True)
                     self.state = "revoked"
             return
+        except Exception:
+            with self.lock:
+                if d is self.device:
+                    self.offline()
+            raise
         with self.lock:
-            if self.closed.is_set() or d is not self.device:
+            if self.closed.is_set() or d is not self.device or generation != self.generation:
                 return
             self.online_until = time.monotonic() + 12
             self.state = "online"
-            self.accept(response)
+            try:
+                self.accept(response)
+            except Exception:
+                self.offline()
+                raise
 
     def loop(self):
         delay = 1
@@ -419,8 +510,6 @@ class Connector:
                 self.exchange()
                 delay = 3
             except Exception:
-                with self.lock:
-                    self.state = "offline"
                 delay = min(30, delay * 2)
             self.closed.wait(delay)
 

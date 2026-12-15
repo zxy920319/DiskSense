@@ -95,7 +95,11 @@ def scope(device, separate, project):
         or not ctx["project_scopes"].get("vault:manage")
     ):
         raise ValueError
-    return {"expires_at": ctx["expires_at"], "project_scopes": ctx["project_scopes"]}
+    return {
+        "session": uid(result["session_id"]),
+        "expires_at": ctx["expires_at"],
+        "project_scopes": ctx["project_scopes"],
+    }
 
 
 def supported(address):
