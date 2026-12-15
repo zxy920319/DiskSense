@@ -21,7 +21,7 @@ jobs:
       - run: python -m pip install -r requirements.txt uv
       - run: npm.cmd ci --ignore-scripts --no-audit --no-fund
       - run: python -m compileall -q witchup_vault start.py
-      - run: python -m unittest -v test_business test_rules test_inventory test_collaboration
+      - run: python -m unittest -v test_edits test_business test_rules test_inventory test_collaboration
       - run: python test_background.py
       - run: python test_fixture.py
       - run: python start.py --self-test

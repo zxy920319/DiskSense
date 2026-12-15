@@ -16,7 +16,7 @@ from pathlib import Path
 
 import win32crypt
 
-from . import core, business
+from . import core, business, edits
 from .catalog import Catalog, Cancelled, database
 from .engine import DATA, safe
 
@@ -167,6 +167,7 @@ class Service:
                 running=[k for k, j in self.jobs.items() if j["state"] == "running"],
                 actions=[
                     *business.ACTIONS,
+                    *edits.ACTIONS,
                     "status",
                     "health",
                     "capabilities",
@@ -179,6 +180,8 @@ class Service:
                     "stop",
                 ],
             )
+        if action in edits.ACTIONS:
+            return edits.dispatch(action, args)
         if action in business.ACTIONS:
             return business.dispatch(action, args)
         if action == "snapshot":
@@ -357,7 +360,11 @@ def gui_scan(opts, status, stop):
 def main():
     try:
         action = sys.argv[1]
-        args = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+        args = (
+            json.loads(sys.stdin.buffer.read(LIMIT + 1) if sys.argv[2] == "-" else sys.argv[2])
+            if len(sys.argv) > 2
+            else {}
+        )
         if action == "restart":
             reply = call("stop")
             if reply["ok"]:
