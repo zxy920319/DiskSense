@@ -1,7 +1,9 @@
 <!-- witchup:start -->
 ## Witchup 协作
 
-在本仓库的 `.witchup/project.yaml` 核对项目。运行 `witchup projects` 查看本机已授权项目，用 `witchup --project <UUID> status` 核对身份、权限和有效期。项目不明确时先确认，不能沿用其他项目的授权。
+从 `.witchup/project.yaml` 核对项目。只有 slug 时通过项目登记表核对 UUID。先运行 `witchup projects --access`，按 Hub 来源和项目 UUID 匹配授权。新任务优先使用权限匹配的统一设备，已有执行保持原身份。`use_device_flag` 为真时全程使用 `witchup --device <设备 UUID> --project <项目 UUID>`，否则使用 `witchup --project <项目 UUID>`。用 `status` 核对设备、范围和有效期。旧版 CLI 不支持此查询时先检查版本和已知设备。默认列表缺项或离线时请先排查连接，不要直接要求重新授权。
 
-向 `witchup --project <UUID> overview` 和 `witchup --project <UUID> history` 的标准输入传入 `{}`，核对当前发布的指令和任务范围。跨项目协作前，先核对接口所属项目的权威文档和访问权限。使用 Memory 前先运行 `witchup --project <UUID> memory status`。无法访问时说明验证缺口，不推断批准或发布状态。
+用同一前缀向 `overview`、`history` 的标准输入传入 `{}`，核对已发布指令和任务。跨项目先查接口所属项目的权威文档与授权。使用 Memory 前运行 `memory status`。无法访问时说明验证缺口，不推断批准或发布状态。
+
+用户要求创建项目时，先查目标工作区 `project_create` 为真的连接，核对 `status` 中的 `workspace_scopes["project:create"]` 后按 Witchup 技能调用 `manage` 的 `create_project`。新项目访问权单独核对。目标不明确时先确认，拒绝后不得切换身份重试。
 <!-- witchup:end -->
