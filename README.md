@@ -14,9 +14,9 @@
 
 ## 本机 AI 协作预览
 
-Hub 端 AICOLLABORATION-130～132 尚待对接。当前分支提供 Vault 客户端，生产看板暂不能派发任务。未配对时无需 Hub 即可使用磁盘管理。
+磁盘管理可独立使用。打开「执行与权限」查看后台连接和只读目录范围。让 Codex 使用 `vault hub_connect` 核对已有的统一授权，无需复制配对码。
 
-从固定侧栏的「执行与权限」或顶部执行状态进入权限中心。确认 HTTPS 地址与设备编号，输入一次性配对码。可选择用 Windows DPAPI 保存配对，重启后需手动恢复。选择有独立 .git 目录的仓库并启用本机 Codex 后，每个请求仍需审批。仅接受 64 KiB 以内单个 UTF-8 文件的只读分析。审批后文件与提示发往现有 Codex 模型服务，请勿批准敏感文件。写入、命令、推送均拒绝。限时授权只约束同一次执行，不能跨请求复用。
+项目授权不自动授予文件读取权限。在本机授权的只读目录范围内可以复用授权。单次确认时请核对文件与提示，批准后它们将发往现有 Codex 模型服务。请勿批准敏感文件。
 
 托盘可打开协作窗口查看状态、暂停、恢复或停止。退出会停止任务。历史记录保存在用户本机的 Witchup Vault/activity.sqlite。断线期间仍能本机停止，恢复同一配对后按事件 ID 补报。解绑会删除保存的配对，未确认记录仅留在本机。当前版本不从 Hub 修改磁盘管理配置。
 
@@ -203,22 +203,19 @@ connect 和 --project 的 Windows witchup.exe 与已迁移到 44 的 Hub。本�
 后台只保存设备选择和仓库绑定，重启后重新验证。hub_disconnect 不撤销 Hub 设备。
 已有旧配置会返回 already_configured，保留原设置，不自动升级。
 
-### 旧配对兼容
+### 已有旧连接
 
-1. 运行 `vault hub_prepare '{"origin":"https://your-hub","project":"PROJECT_UUID","root":"D:/repo"}'`，
-   取得 device。此操作不联网。用 Witchup CLI 的 vault_pair 提交申请。
-2. 仅本人客户端可在五分钟内通过 Hub approve_request 或 deny_request 决策。
-   本人在终端执行 `vault hub_pair '{"origin":"https://your-hub","device":"DEVICE_UUID"}'`，
-   按隐藏提示输入 Hub 配对码。Agent 无批准入口。
-3. `vault hub_status` 检查 online，`vault hub_enable` 开放接收请求，不代表同意执行。
+不再接受配对码或创建独立配对。已保存的旧连接保留恢复、检查和解绑功能。新连接请使用上面的 P13 流程。
+
+1. `vault hub_status` 检查 online，`vault hub_enable` 开放接收请求，不代表同意执行。
    用 Hub vault_dispatch 派发单文件 read，核对本机 pending 中的路径、提示和指纹。
    `vault hub_review '{"id":"RUN_UUID"}'` 触发 Windows 本人验证；hub_deny 拒绝。
    验证后文件正文和提示将交给本机 Codex 调用模型，Hub 只收事件。
-4. hub_control 传 id 及 command（pause、resume、stop）。Hub 的 vault_control 仅登记意图，
+2. hub_control 传 id 及 command（pause、resume、stop）。Hub 的 vault_control 仅登记意图，
    等设备事件确认。hub_result 按 id 取当前进程的结果。hub_revoke 撤销本机执行权限；
    hub_disconnect 清除本机配对。Hub 端撤销由本人完成。
-5. 重启只恢复 DPAPI 配对和未确认事件，不自动恢复授权或重新运行中断任务。
-   断线超过 12 秒停止活动任务。同步按事件 ID 回执去重。旧桌面协作与后台请勿对同一设备重复配对。
+3. 重启只恢复 DPAPI 配对和未确认事件，不自动恢复授权或重新运行中断任务。
+   断线超过 12 秒停止活动任务。同步按事件 ID 回执去重。
 
 ### 统一设备的本地读取范围
 

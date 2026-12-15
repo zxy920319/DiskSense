@@ -86,14 +86,6 @@ class Device:
         finally:
             conn.close()
 
-    def pair(self, code):
-        data = self.post("pair", {"device": self.id, "code": identifier(code)})
-        if data.get("device") != self.id or not re.fullmatch(
-            r"[A-Za-z0-9._~-]{16,2048}", data.get("token", "")
-        ):
-            raise ValueError("配对回执不匹配")
-        self._token = data["token"]
-
     def remember(self, path):
         import win32crypt
 
