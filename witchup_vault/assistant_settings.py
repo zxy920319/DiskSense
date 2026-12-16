@@ -19,7 +19,7 @@ def invoke(action, data):
     for key in ("NODE_OPTIONS", "NODE_TLS_REJECT_UNAUTHORIZED", "NODE_USE_ENV_PROXY"):
         env.pop(key, None)
     if action in ("启动", "停止", "连接 Hub"):
-        shell = Path(env["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         args = {"启动": [], "停止": ["-Stop"], "连接 Hub": ["-Pair"]}[action]
         subprocess.Popen([str(shell), "-NoProfile", "-File", str(HOME / "Assistant.ps1"), *args],
                          cwd=HOME, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
