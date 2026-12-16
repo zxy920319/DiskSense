@@ -8,6 +8,16 @@ if not getattr(sys, "frozen", False):
 
 
 def main():
+    if sys.argv[1:] == ["--assistant-settings"]:
+        import tkinter as tk
+        from witchup_vault.assistant_settings import open_settings
+        root = tk.Tk()
+        root.withdraw()
+        window = open_settings(root)
+        window.protocol("WM_DELETE_WINDOW", root.destroy)
+        root.mainloop()
+        return
+
     if sys.argv[1:] == ["--sync-skill"]:
         from witchup_vault.skill import sync_skill
         ok, message = sync_skill()
