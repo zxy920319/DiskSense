@@ -51,6 +51,37 @@ class Lifecycle(unittest.TestCase):
             lc.remove(lc.preview(tree, False), False)
             self.assertFalse(tree.exists())
 
+    @patch.object(pj.o, "audit")
+    @patch.object(pj, "forget")
+    @patch.object(pj, "busy", return_value="")
+    def test_detached(self, *_):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            main, tree = root / "repo", root / "tree"
+            g = pj.git
+            g(root, "init", "-b", "main", str(main))
+            g(main, "config", "user.email", "local@example.invalid")
+            g(main, "config", "user.name", "Test")
+            (main / ".gitignore").write_text("tmp/\nnode_modules/\n")
+            g(main, "add", ".")
+            g(main, "commit", "-m", "base")
+            g(main, "remote", "add", "origin", str(main))
+            g(main, "worktree", "add", "--detach", str(tree))
+            (tree / "tmp").mkdir()
+            (tree / "tmp" / "notes").write_text("keep")
+            (tree / "node_modules").mkdir()
+            with self.assertRaisesRegex(ValueError, "游离"):
+                lc.preview(tree, True)
+            plan = lc.preview(tree, False)
+            self.assertFalse(plan[0]["rebuild"])
+            g(tree, "commit", "--allow-empty", "-m", "local")
+            with self.assertRaisesRegex(ValueError, "无法证实"):
+                lc.preview(tree, False)
+            g(tree, "switch", "--detach", "main")
+            lc.remove(plan, False)
+            self.assertEqual(next(root.glob("Vault-kept-*/tmp/notes")).read_text(), "keep")
+            self.assertFalse(tree.exists())
+
     def test_cancel_abandon(self):
         from unittest.mock import Mock
 

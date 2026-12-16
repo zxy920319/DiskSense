@@ -378,7 +378,7 @@ class Maintenance:
                 state, evidence = result
                 text = (
                     f"{p}\n{state['branch']}\n{state['head']}\n{evidence}\n"
-                    "立即移除本地工作树，保留分支和提交。原会话路径将失效。"
+                    f"{lifecycle.description(state)}"
                 )
                 if confirm(k, text, "放弃" if abandon else "确认"):
                     self.task(k, lambda: lifecycle.remove(result, abandon), removed, p)
