@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk
 from PIL import ImageTk
 from .theme import BG, PANEL, RAIL, FIELD, INK, MUTED, TEAL, ACCENT, SELECT, WARN, FONT, stamp
+from .assistant_settings import open_settings
 from .widgets import icon
 from .permissions import ACTIONS
 
@@ -139,6 +140,7 @@ class Workspace:
         tk.Label(self.header, image=self.mark_image, bg=PANEL).pack(side="left")
         label(self.header, "Witchup Vault", size=13, bold=True).pack(side="left", padx=(6, 22))
         button(self.header, "托盘", self.minimize).pack(side="right")
+        button(self.header, 'Assistant', lambda: open_settings(w)).pack(side='right', padx=8)
         self.stop_button = button(
             self.header, "停止执行", lambda: self.ai.safe(self.ai.stop), "Danger.TButton"
         )
