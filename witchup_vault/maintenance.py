@@ -1,16 +1,17 @@
 import os
+import subprocess
 import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import Review, Studio, models
+from . import Review, Studio, lifecycle, models
 from . import ops as o
 from . import projects as pj
 from . import services as sv
-from .theme import TEAL, stamp
 from .core import load, save
 from .engine import H, L, W, date, key, safe, size, sub
+from .theme import TEAL, stamp
 from .widgets import confirm, row
 
 
@@ -195,8 +196,13 @@ class Maintenance:
         self.table([("本地时间", 175), ("操作", 140), ("位置", 290), ("记录", 245)], rows)
 
     def git_page(self):
+        data = getattr(self, "tree_inventory", {})
+        total = sum(v[1] for v in data.values())
+        deps = sum(v[2] for v in data.values())
+        expired = sum(v[0] == "已过期" for v in data.values())
         self.info(
-            "仅在你选定并信任的工作树查询远端。HEAD 必须等于跟踪分支远端尖端；不 pull，不要求已合并。已登记的项目在启用巡检后，闲置 30 天才会尝试回收。"
+            f"已扫描 {len(data)} 个 · {size(total)} · 依赖及缓存 {size(deps)} · 满七天 {expired} 个。"
+            "过期仅供预览。原自动回收仍需登记并闲置 30 天。"
         )
         armed = o.pref("armed", {})
         paths = set(self.trees) | {Path(v["path"]) for v in armed.values()}
@@ -206,19 +212,41 @@ class Maintenance:
                     paths.update(pj.linked(p))
                 except OSError:
                     pass
-        rows = [
-            row(
-                [
-                    p.parent.name + " / " + p.name,
-                    "已登记" if key(p) in armed else "未登记",
-                    self.statuses.get(str(p), "待核验"),
-                ],
-                str(armed.get(key(p), {})),
-                p,
-                p,
+        paths.update(data)
+        rows = []
+        for p in sorted(paths):
+            age, total, deps, reason, detail = data.get(p, ("未扫描", 0, 0, "待核验", ""))
+            status = self.statuses.get(str(p), "")
+            if reason.startswith("保护") or not status:
+                status = (reason + " " + status).strip()
+            rows.append(
+                row(
+                    [
+                        p.parent.name + " / " + p.name,
+                        age,
+                        size(total) if p in data else "—",
+                        size(deps) if p in data else "—",
+                        "已登记" if key(p) in armed else "未登记",
+                        status,
+                    ],
+                    f"{p}\n{detail}\n{status}",
+                    p,
+                    p,
+                )
             )
-            for p in sorted(paths)
-        ]
+
+        def scanned(result):
+            self.tree_inventory = result
+            self.statuses.clear()
+            self.show("工作树")
+
+        def start_scan():
+            if messagebox.askokcancel(
+                "只读扫描", "对 Codex 工作树和已列路径运行本地 Git 检查。请确认信任这些仓库。"
+            ):
+                self.task("只读扫描", lambda: lifecycle.scan(paths), scanned)
+
+        self.buttons([("只读扫描", start_scan), ("放弃并移除", lambda: self.git_action("放弃并移除"))])
         self.buttons(
             [
                 (k, lambda k=k: self.git_action(k))
@@ -233,7 +261,17 @@ class Maintenance:
                 )
             ]
         )
-        self.table([("工作树", 315), ("自动回收", 105), ("检查结果", 375)], rows)
+        self.table(
+            [
+                ("工作树", 230),
+                ("七天状态", 85),
+                ("占用", 80),
+                ("依赖缓存", 90),
+                ("自动回收", 85),
+                ("检查结果", 245),
+            ],
+            rows,
+        )
 
     def git_action(self, k):
         if k == "添加路径":
@@ -251,27 +289,52 @@ class Maintenance:
             self.show("工作树")
             return
         if not messagebox.askokcancel(
-            "可信项目核验", str(p) + "\n将调用 Git 并查询已配置的远端。只对你信任的仓库继续。"
+            "可信项目核验",
+            str(p)
+            + (
+                "\n仅检查本地 Git 状态，跳过合并要求。"
+                if k == "放弃并移除"
+                else "\n将调用 Git 并查询已配置的远端。只对你信任的仓库继续。"
+            ),
         ):
             return
         if k == "核验远端":
 
+            def verify():
+                try:
+                    return lifecycle.delivery(p, pj.git(p, "rev-parse", "HEAD"))
+                except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
+                    return "未证实合并 · 请检查 origin、默认分支和 PR 权限"
+
             def checked(msg):
                 self.statuses[str(p)] = msg
-                if self.snapshot:
-                    from .core import save
-
-                    self.snapshot.setdefault("git_checks", {})[str(p)] = msg
-                    save("latest.json", self.snapshot)
                 self.show("工作树")
 
-            return self.task("只读核验", lambda: pj.report_tree(p), checked, p)
+            return self.task("只读核验", verify, checked, p)
+
+        if k in {"立即回收", "放弃并移除"}:
+            abandon = k == "放弃并移除"
+
+            def removed(_):
+                self.trees = [v for v in self.trees if v != p]
+                getattr(self, "tree_inventory", {}).pop(p, None)
+                self.statuses.pop(str(p), None)
+                self.show("工作树")
+
+            def review(result):
+                state, evidence = result
+                text = (
+                    f"{p}\n{state['branch']}\n{state['head']}\n{evidence}\n"
+                    "立即移除本地工作树，保留分支和提交。原会话路径将失效。"
+                )
+                if confirm(k, text, "放弃" if abandon else "确认"):
+                    self.task(k, lambda: lifecycle.remove(result, abandon), removed, p)
+
+            return self.task("移除前核验", lambda: lifecycle.preview(p, abandon), review, p)
 
         def first(x):
             self.statuses[str(p)] = x["branch"] + " · 已推送 " + x["head"][:12]
             self.show("工作树")
-            if k == "核验远端":
-                return
             if k == "检查失效登记":
                 main = x["main"]
 
@@ -297,28 +360,12 @@ class Maintenance:
                 if confirm(k, str(p) + " → " + str(dest) + "\n更新 Git 工作树登记，Codex 旧路径可能失效。"):
                     self.task(k, lambda: pj.migrate_tree(p, dest))
                 return
-            if k == "登记自动回收" and not sub(p, W):
-                return messagebox.showwarning("限制", "自动回收仅限 Codex 目录内已核验的工作树。")
-            if not confirm(
-                k,
-                str(p)
-                + "\n"
-                + x["head"]
-                + "\n"
-                + (
-                    "之后仅在 30 天无活动且审核仍通过时移除本地工作树。"
-                    if k == "登记自动回收"
-                    else "请确认任务已完成。移除本地工作树，保留分支。"
-                ),
-            ):
+            if k != "登记自动回收":
                 return
-
-            def done(v):
-                if k == "立即回收":
-                    self.trees = [v for v in self.trees if v != p]
-                self.show("工作树")
-
-            self.task(k, lambda: pj.enroll(p) if k == "登记自动回收" else pj.recycle(x), done, p)
+            if not sub(p, W):
+                return messagebox.showwarning("限制", "自动回收仅限 Codex 目录内已核验的工作树。")
+            if confirm(k, f"{p}\n{x['head']}\n之后仅在 30 天无活动且审核仍通过时移除本地工作树。"):
+                self.task(k, lambda: pj.enroll(p), lambda _: self.show("工作树"), p)
 
         self.task("检查工作树", lambda: pj.inspect_tree(p), first, p)
 
