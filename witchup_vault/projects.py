@@ -34,6 +34,7 @@ def run(cmd, cwd=None, env=None, timeout=90, raw=False):
         GIT_TERMINAL_PROMPT="0",
         GCM_INTERACTIVE="Never",
         GIT_OPTIONAL_LOCKS="0",
+        GIT_NO_LAZY_FETCH="1",
         GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes",
         CI="true",
     )
@@ -106,7 +107,7 @@ def busy(p, snapshot=None):
     )
 
 
-def inspect_tree(p, remote=True):
+def local_tree(p):
     p = Path(p)
     if not safe(p) or not (p / ".git").is_file() or not safe(p / ".git") or o.protected(p, recursive=True):
         raise ValueError("仅允许未保护的独立链接工作树")
@@ -125,6 +126,14 @@ def inspect_tree(p, remote=True):
         raise ValueError("包含修改、未跟踪或忽略文件")
     if any(row[:1] != b"H" for row in git(p, "ls-files", "-v", "-z", raw=True).split(b"\0") if row):
         raise ValueError("存在跳过检查或假定未改的文件")
+    if not branch or git(p, "rev-parse", "refs/heads/" + branch) != head:
+        raise ValueError("必须由本地分支保留提交")
+    return dict(path=str(p), branch=branch, head=head, main=records[0].split("\0")[0][9:])
+
+
+def inspect_tree(p, remote=True):
+    state = local_tree(p)
+    branch, head = state["branch"], state["head"]
     info = git(
         p, "for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)", "refs/heads/" + branch
     )
@@ -144,13 +153,7 @@ def inspect_tree(p, remote=True):
         if not any(x.split() == [head, ref] for x in lines):
             raise ValueError("远端分支尖端与 HEAD 不一致")
     return dict(
-        path=str(p),
-        branch=branch,
-        head=head,
-        ref=ref,
-        remote=origin,
-        identity=__import__("hashlib").sha256(url.encode()).hexdigest(),
-        main=records[0].split("\0")[0][9:],
+        **state, ref=ref, remote=origin, identity=__import__("hashlib").sha256(url.encode()).hexdigest()
     )
 
 
