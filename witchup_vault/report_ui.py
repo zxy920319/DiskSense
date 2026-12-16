@@ -5,7 +5,7 @@ from tkinter import ttk
 
 from . import advice, ops, report
 from .core import stats
-from .engine import date, key, size, sub
+from .engine import W, date, key, size, sub
 from .theme import PANEL, INK, MUTED, TEAL, number, stamp
 
 
@@ -27,6 +27,8 @@ class ReportViews:
         self.subtitle.configure(text=(report.metadata(d) if d else "首次启动，请设置范围。"))
         if page == "扫描设置":
             return self.settings()
+        if page == "Codex 会话" and not d:
+            d = dict(disks=[], jobs=[], index="等待工作树扫描", session_errors=0, git_checks=self.statuses)
         if not d:
             self.info("尚无扫描快照。确认磁盘和模块后开始扫描，结果会保存在本机。")
             ttk.Button(self.body, text="选择扫描范围", command=lambda: self.show("扫描设置")).pack(
@@ -184,6 +186,14 @@ class ReportViews:
                     sort={3: n, 4: total},
                 )
         elif page == "Codex 会话":
+            if d["index"] != "未启用":
+                self.prepare_trees()
+            view = getattr(self, "tree_sessions", None)
+            if view is not None:
+                self.subtitle.configure(text=f"工作树只读扫描 · {stamp(self.tree_stamp)}")
+                jobs = sorted(view["jobs"] + [j for j in jobs if not sub(j[0], W)], key=lambda j: -j[1])
+                d = {**d, "index": view["index"], "session_errors": view["session_errors"]}
+            self.buttons([("刷新工作树（只读）", self.refresh_session_trees)])
             self.cards(
                 [
                     ("任务目录", len(jobs)),
@@ -193,7 +203,8 @@ class ReportViews:
                 ]
             )
             self.info(
-                d["index"] + " · 依据工作树附件、工作目录和会话头。共享目录按最近活动计算，未查 Git 状态。"
+                d["index"]
+                + " · 工作树与「工作树」页同步，普通任务目录来自磁盘快照。共享目录按最近活动计算。"
             )
             fields = [
                 ("任务目录", 210),
@@ -206,7 +217,14 @@ class ReportViews:
             for p, n, t, c, reason, detail, last in jobs:
                 reason = report.git_note(p, d) or reason
                 add(
-                    [Path(p).name, size(n), c, date(t), date(last), reason],
+                    [
+                        str(Path(p).relative_to(W)) if sub(p, W) else Path(p).name,
+                        size(n),
+                        c,
+                        date(t),
+                        date(last),
+                        reason,
+                    ],
                     reason + "\n" + detail,
                     p,
                     sort={1: n, 2: c, 3: t, 4: last},

@@ -5,9 +5,48 @@ from unittest.mock import patch
 
 from witchup_vault import lifecycle as lc
 from witchup_vault import projects as pj
+from witchup_vault import engine
 
 
 class Lifecycle(unittest.TestCase):
+    def test_shared_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            w, d = root / "worktrees", root / "Codex"
+            trees = [w / "one" / "repo", w / "one" / "other", w / "two"]
+            docs = [d / "2026-12-16" / name for name in ("alpha", "beta")]
+            for path in trees + docs:
+                path.mkdir(parents=True)
+                if path in trees:
+                    (path / ".git").touch()
+            (w / "empty").mkdir()
+            refs = {engine.key(w / "one"): {"thread": [123, {"cwd"}]}}
+            view = {}
+            with (
+                patch.object(engine, "W", w),
+                patch.object(engine, "D", d),
+                patch.object(lc, "W", w),
+                patch.object(lc, "sessions", return_value=(refs, "索引", 0)),
+                patch.object(pj, "git", side_effect=lambda *a, **k: b"" if k else "main"),
+            ):
+                jobs = engine.tasks([], refs)
+                inventory = lc.scan(session_view=view)
+            self.assertEqual({Path(j[0]) for j in jobs}, set(trees + docs))
+            self.assertEqual(set(inventory), set(trees))
+            self.assertEqual({Path(j[0]) for j in view["jobs"]}, set(trees))
+            for rows in (jobs, view["jobs"]):
+                self.assertEqual(sum(j[3] for j in rows), 2)
+            self.assertTrue(all(v[3] != "保护 · 扫描失败" for v in inventory.values()))
+
+    def test_verification_details(self):
+        for reason in ("忽略文件 · apps/api/dist", "未配置远端跟踪分支", "远端分支尖端与 HEAD 不一致"):
+            with patch.object(pj, "inspect_tree", side_effect=ValueError(reason)):
+                self.assertEqual(pj.report_tree("repo"), "保留 · " + reason)
+        with patch.object(
+            pj, "inspect_tree", side_effect=ValueError("失败 https://secret@example.org/repo")
+        ):
+            self.assertNotIn("secret", pj.report_tree("repo"))
+
     def test_expiry(self):
         for age, expected in [(lc.WEEK - 1, "活跃"), (lc.WEEK, "已过期")]:
             self.assertEqual(lc.expiry(1, {"a": [2]}, True, 2 + age)[0], expected)

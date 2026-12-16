@@ -195,23 +195,32 @@ class Maintenance:
         ]
         self.table([("本地时间", 175), ("操作", 140), ("位置", 290), ("记录", 245)], rows)
 
-    def refresh_trees(self, manual=False):
-        if self.busy or self.page != "工作树":
-            if not manual and self.page == "工作树":
+    def refresh_session_trees(self):
+        self.prepare_trees(auto=False)
+        self.refresh_trees(manual=False, explicit=True)
+
+    def refresh_trees(self, manual=False, explicit=False):
+        if not manual and not explicit and getattr(self, "tree_started", False):
+            return
+        if self.busy or self.page not in ("工作树", "Codex 会话"):
+            if not (manual or explicit) and self.page in ("工作树", "Codex 会话"):
                 self.w.after(500, self.refresh_trees)
+            elif self.busy:
+                messagebox.showinfo("请稍候", "已有任务在运行。")
             return
         self.tree_started = True
         self.tree_phase = "正在发现工作树"
         self.statuses.clear()
         extra = set(self.trees) if manual else set()
+        view = {}
 
         def apply(batch):
             result, count = batch
             self.tree_inventory.update(result)
             self.tree_phase = f"只读刷新 {len(result)}/{count}"
-            if self.page == "工作树":
+            if self.page in ("工作树", "Codex 会话"):
                 self.message.set(self.tree_phase)
-                if not self.filter_entry.get():
+                if self.page == "工作树" and not self.filter_entry.get():
                     self.show("工作树")
 
         def work():
@@ -219,7 +228,7 @@ class Maintenance:
                 self.jobs.put(("tree_batch", apply, (partial, count)))
 
             try:
-                result = lifecycle.scan(extra, progress)
+                result = lifecycle.scan(extra, progress, view)
                 stamp = int(time.time())
                 save(
                     lifecycle.CACHE,
@@ -233,20 +242,24 @@ class Maintenance:
             result, stamp, error = outcome
             if result is not None:
                 self.tree_inventory, self.tree_stamp = result, stamp
+                self.tree_sessions = view
             self.tree_phase = error or "工作树扫描完成"
             self.message.set(self.tree_phase)
-            if self.page == "工作树":
-                self.show("工作树")
+            if self.page in ("工作树", "Codex 会话"):
+                self.show(self.page)
 
         self.message.set(self.tree_phase)
         self.worker(work, finished)
 
-    def git_page(self):
+    def prepare_trees(self, auto=True):
         if not hasattr(self, "tree_stamp"):
             self.tree_inventory, self.tree_stamp = lifecycle.restore(load(lifecycle.CACHE, {}))
             self.tree_phase = "已载入上次结果" if self.tree_stamp else "准备只读扫描"
-        if not self.testing and not getattr(self, "tree_started", False):
+        if auto and not self.testing and not getattr(self, "tree_started", False):
             self.w.after_idle(self.refresh_trees)
+
+    def git_page(self):
+        self.prepare_trees()
         data = self.tree_inventory
         stamp_text = (
             time.strftime("%m-%d %H:%M:%S", time.localtime(self.tree_stamp)) if self.tree_stamp else ""
@@ -262,12 +275,6 @@ class Maintenance:
         )
         armed = o.pref("armed", {})
         paths = set(self.trees) | {Path(v["path"]) for v in armed.values()}
-        for p, *_ in self.snapshot.get("jobs", []):
-            if sub(p, W):
-                try:
-                    paths.update(pj.linked(p))
-                except OSError:
-                    pass
         paths.update(data)
         rows = []
         for p in sorted(paths, key=lambda path: lifecycle.order(data, path)):
@@ -356,12 +363,13 @@ class Maintenance:
             def verify():
                 try:
                     return lifecycle.delivery(p, pj.git(p, "rev-parse", "HEAD"))
-                except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
-                    return "未证实合并 · 请检查 origin、默认分支和 PR 权限"
+                except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError) as exc:
+                    return "未证实合并 · " + pj.verification_error(exc)
 
             def checked(msg):
                 self.statuses[str(p)] = msg
                 self.show("工作树")
+                messagebox.showinfo("远端核验", f"{p}\n{msg}")
 
             return self.task("只读核验", verify, checked, p)
 
@@ -372,13 +380,15 @@ class Maintenance:
                 self.trees = [v for v in self.trees if v != p]
                 getattr(self, "tree_inventory", {}).pop(p, None)
                 self.statuses.pop(str(p), None)
+                if hasattr(self, "tree_sessions"):
+                    view = self.tree_sessions
+                    view["jobs"] = [j for j in view["jobs"] if Path(j[0]) != p]
                 self.show("工作树")
 
             def review(result):
                 state, evidence = result
                 text = (
-                    f"{p}\n{state['branch']}\n{state['head']}\n{evidence}\n"
-                    f"{lifecycle.description(state)}"
+                    f"{p}\n{state['branch']}\n{state['head']}\n{evidence}\n{lifecycle.description(state)}"
                 )
                 if confirm(k, text, "放弃" if abandon else "确认"):
                     self.task(k, lambda: lifecycle.remove(result, abandon), removed, p)
