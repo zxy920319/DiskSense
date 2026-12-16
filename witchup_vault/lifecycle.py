@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import projects as pj
-from .engine import W, key, safe, sessions
+from .engine import W, key, safe, sessions, task_row, worktrees
 
 WEEK = 7 * 86400
 CACHES = {"node_modules", ".venv", ".next", "__pycache__", ".pytest_cache", ".cache"}
@@ -48,12 +48,10 @@ def measure(path):
     return total, deps, last, links
 
 
-def scan(extra=(), progress=None):
+def scan(extra=(), progress=None, session_view=None):
     refs, mode, errors = sessions()
-    paths = set(extra)
-    for folder in W.iterdir() if W.exists() else ():
-        if folder.is_dir():
-            paths.update(pj.linked(folder))
+    discovered = set(worktrees(W))
+    paths = discovered.union(extra)
 
     def inspect(p):
         try:
@@ -61,6 +59,7 @@ def scan(extra=(), progress=None):
                 raise ValueError("非链接工作树")
             total, deps, last, links = measure(p)
             t = refs.get(key(W / p.relative_to(W).parts[0]), {}) if p.is_relative_to(W) else {}
+            modified = last
             status, last = expiry(last, t, mode == "索引" and not errors, time.time())
             head = pj.git(p, "log", "-1", "--format=%h %cs")
             branch = pj.git(p, "branch", "--show-current") or "Detached HEAD"
@@ -80,16 +79,21 @@ def scan(extra=(), progress=None):
                 f"修改 {len(codes) - ignored - unknown} · 未跟踪 {unknown} · 忽略 {ignored} · 链接 {links}\n"
                 f"依赖及缓存 {deps:,} 字节，仅估算，未验证可重建。\n{reason}"
             )
-            return p, (status, total, deps, reason, detail)
+            return p, (status, total, deps, reason, detail), modified
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
-            return p, ("未知", 0, 0, "保护 · 扫描失败", str(exc))
+            return p, ("未知", 0, 0, "保护 · 扫描失败", str(exc)), 0
 
     with ThreadPoolExecutor(4) as pool:
         result = {}
-        for path, item in pool.map(inspect, sorted(paths)):
+        jobs = []
+        for path, item, modified in pool.map(inspect, sorted(paths)):
             result[path] = item
+            if session_view is not None and path in discovered:
+                jobs.append(task_row(path, item[1], modified, refs))
             if progress and (len(result) % 20 == 0 or len(result) == len(paths)):
                 progress(result.copy(), len(paths))
+        if session_view is not None:
+            session_view.update(jobs=jobs, index=mode, session_errors=errors)
         return result
 
 

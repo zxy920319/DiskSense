@@ -112,8 +112,9 @@ class Actions:
 
         def done(msg):
             self.statuses[str(p)] = msg
-            self.snapshot.setdefault("git_checks", {})[str(p)] = msg
-            save("latest.json", self.snapshot)
+            if self.snapshot:
+                self.snapshot.setdefault("git_checks", {})[str(p)] = msg
+                save("latest.json", self.snapshot)
             self.show("Codex 会话")
             messagebox.showinfo("远端核验", str(p) + "\n" + msg)
 

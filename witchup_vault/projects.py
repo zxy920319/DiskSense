@@ -11,7 +11,7 @@ from pathlib import Path
 import psutil
 
 from witchup_vault import ops as o
-from witchup_vault.engine import D, H, L, W, key, safe, sessions, sub
+from witchup_vault.engine import D, H, L, W, key, linked as linked, safe, sessions, sub
 
 GIT = Path("C:/Program Files/Git/cmd/git.exe")
 UV = H / ".local/bin/uv.exe"
@@ -74,17 +74,6 @@ def git(p, *args, raw=False):
         ],
         raw=raw,
     )
-
-
-def linked(parent):
-    x = Path(parent)
-    if not safe(x):
-        return []
-    return [
-        p
-        for p in ([x] if (x / ".git").is_file() else x.iterdir())
-        if p.is_dir() and safe(p) and (p / ".git").is_file()
-    ]
 
 
 def open_paths():
@@ -175,11 +164,22 @@ def inspect_tree(p, remote=True):
     )
 
 
+def verification_error(exc):
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "Git 核验超时，请检查网络和远端连接"
+    if isinstance(exc, OSError):
+        return "无法访问 Git 或工作树 · " + (exc.strerror or type(exc).__name__)
+    if isinstance(exc, ValueError):
+        reason = " ".join(str(exc).split()) or "Git 核验失败"
+        return re.sub(r"\S+://\S+", "[远端地址]", reason)[:400]
+    return "核验异常 · " + type(exc).__name__
+
+
 def report_tree(p):
     try:
         x = inspect_tree(p)
-    except Exception:
-        return "保留 · 未通过本地或远端核验，请在工作树页检查"
+    except Exception as exc:
+        return "保留 · " + verification_error(exc)
     msg = "已推送 " + x["head"][:10]
     try:
         default = next(
@@ -191,8 +191,10 @@ def report_tree(p):
             raise ValueError()
         git(p, "merge-base", "--is-ancestor", x["head"], default)
         return msg + " · 默认分支已包含"
-    except Exception:
-        return msg + " · 未证实合并"
+    except StopIteration:
+        return msg + " · 未证实合并 · 未找到远端默认分支"
+    except Exception as exc:
+        return msg + " · 未证实合并 · " + verification_error(exc)
 
 
 def enroll(p):
@@ -265,7 +267,7 @@ def session_cleanup(snapshot):
     opened = None
     for path, n, t, c, reason, detail, last in snapshot["jobs"]:
         p = Path(path)
-        links = refs.get(key(p), {})
+        links = refs.get(key(W / p.relative_to(W).parts[0] if sub(p, W) and p != W else p), {})
         if not links or not safe(p) or not (sub(p, W) or sub(p, D)):
             continue
         if (

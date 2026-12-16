@@ -272,43 +272,54 @@ def sessions():
     return refs, mode, errors
 
 
+def linked(parent):
+    x = Path(parent)
+    if not safe(x):
+        return []
+    return [
+        p
+        for p in ([x] if (x / ".git").is_file() else x.iterdir())
+        if p.is_dir() and safe(p) and (p / ".git").is_file()
+    ]
+
+
+def worktrees(root):
+    if safe(root) and root.is_dir():
+        for folder in root.iterdir():
+            if folder.is_dir():
+                yield from linked(folder)
+
+
+def task_row(p, total, last, refs, incomplete=False):
+    tree = sub(p, W)
+    # Codex stores attachments at the workspace level, even for multi-repo tasks.
+    workspace = W / p.relative_to(W).parts[0] if tree else p
+    rr = refs.get(key(workspace), {})
+    stamp = max((v[0] for v in rr.values()), default=0)
+    if tree:
+        reason = "待核验远端 · 时间不决定回收"
+    elif time.time() - max(stamp, last) < 7 * 86400:
+        reason = "近 7 天有活动"
+    elif not stamp:
+        reason = "缺关联，保留"
+    elif incomplete:
+        reason = "读取不完整，保留"
+    else:
+        reason = "仅复核依赖与临时文件，未核实 Git 状态"
+    detail = "\n".join(f"{i} · {date(t)} · {'/'.join(sorted(src))}" for i, (t, src) in rr.items())
+    return str(p), total, stamp, len(rr), reason, detail, last
+
+
 def tasks(scans, refs):
     rows = {key(r[0]): r for a in scans for r in a["rows"]}
+    paths = list(worktrees(W))
+    for parent in D.glob("????-??-??"):
+        if safe(parent) and parent.is_dir():
+            paths.extend(p for p in parent.iterdir() if p.is_dir() and safe(p))
     result = []
-    for parent in [W, *D.glob("????-??-??")]:
-        if not safe(parent):
-            continue
-        for p in parent.iterdir():
-            if not p.is_dir() or not safe(p):
-                continue
-            r = rows.get(key(p))
-            if not r:
-                r = CDrive.collect(str(p))["rows"][-1]
-            rr = refs.get(key(p), {})
-            stamp = max([v[0] for v in rr.values()] or [0])
-            age = (time.time() - max(stamp, r[7])) / 86400
-            reason = (
-                "近 7 天有活动"
-                if age < 7
-                else "缺关联，保留"
-                if not stamp
-                else "读取不完整，保留"
-                if r[8] or r[9]
-                else "仅复核依赖与临时文件，未核实 Git 状态"
-            )
-            if sub(p, W):
-                reason = "待核验远端 · 时间不决定回收"
-        result.append(
-            (
-                r[0],
-                r[1],
-                stamp,
-                len(rr),
-                reason,
-                "\n".join(f"{i} · {date(t)} · {'/'.join(sorted(src))}" for i, (t, src) in rr.items()),
-                r[7],
-            )
-        )
+    for p in paths:
+        r = rows.get(key(p)) or CDrive.collect(str(p))["rows"][-1]
+        result.append(task_row(p, r[1], r[7], refs, r[8] or r[9]))
     return sorted(result, key=lambda r: -r[1])
 
 
