@@ -124,6 +124,9 @@ class Desktop(Actions, ReportViews):
     def poll(self):
         while not self.jobs.empty():
             k, f, v = self.jobs.get()
+            if k == "tree_batch":
+                f(v)
+                continue
             if k == "msg":
                 self.message.set(v)
                 continue
@@ -167,7 +170,7 @@ class Desktop(Actions, ReportViews):
             self.snapshot = data
             self.fresh = True
             self.ai_text = "仅向本机模型发送下方汇总数字，不发送路径或会话内容。"
-            self.message.set("扫描完成。选择一行查看证据，双击查看处理入口。")
+            self.message.set("磁盘扫描完成。选择一行查看证据，双击查看处理入口。")
             self.show("空间总览")
 
         self.worker(
