@@ -4,6 +4,10 @@
 
 [English](README.en.md) · [MIT](LICENSE)
 
+## 终端启动器（Windows，可选）
+
+在「执行与权限」勾选允许当前用户通过链接打开 Witchup，点击「注册启动器」。Vault 仅调用本机 CLI 的 `witchup register-uri`，退出后仍由 CLI 处理链接。跳过不影响使用。现有处理器不会被替换。更新 CLI 后可点击刷新。
+
 ## Witchup Skill
 
 在「执行与权限」点击「安装或更新 Witchup Skill」，或运行 `python start.py --sync-skill`。Vault 调用本机 `~/.local/bin/witchup.exe skill sync`，仅同步该 CLI 内置版本。更新 CLI 后再同步。已知旧版会在原目录备份为 previous-*.bak，未知文件保留供检查。安装不改变设备、项目或产品权限。

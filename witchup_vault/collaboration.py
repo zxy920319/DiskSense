@@ -99,6 +99,33 @@ class Collaboration(DesktopStatus):
         self.skill_button = ttk.Button(head, text="安装或更新 Witchup Skill", command=self.sync_skill)
         self.skill_button.pack(side="left", padx=12)
         ttk.Label(head, textvariable=self.summary, foreground=ACCENT).pack(side="right")
+        from . import launcher
+
+        integrations = ttk.Frame(w, padding=(20, 0, 20, 10))
+        integrations.pack(fill="x")
+        label = ttk.Label(integrations)
+        label.pack(side="left")
+
+        def refresh():
+            state = launcher.status()
+            label.configure(text=f"终端启动器 · {state}")
+            apply.configure(state="normal" if state == launcher.MISSING and consent.get() else "disabled")
+
+        def register():
+            if consent.get():
+                result = launcher.register()
+                consent.set(False)
+                refresh()
+                if result != launcher.READY:
+                    messagebox.showwarning("终端启动器", f"{result}。请检查 CLI 或手动运行 witchup register-uri。", parent=w)
+
+        consent = tk.BooleanVar(master=w, value=False)
+        ttk.Checkbutton(integrations, text="允许当前用户通过链接打开 Witchup", variable=consent,
+                        command=refresh).pack(side="left", padx=10)
+        apply = ttk.Button(integrations, text="注册启动器", command=register)
+        apply.pack(side="left")
+        ttk.Button(integrations, text="刷新", command=refresh).pack(side="right")
+        refresh()
         self.connect_bar = ttk.Frame(w, padding=(20, 0, 20, 12))
         self.connect_bar.pack(fill="x")
         ttk.Label(
