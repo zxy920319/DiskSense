@@ -195,14 +195,70 @@ class Maintenance:
         ]
         self.table([("本地时间", 175), ("操作", 140), ("位置", 290), ("记录", 245)], rows)
 
+    def refresh_trees(self, manual=False):
+        if self.busy or self.page != "工作树":
+            if not manual and self.page == "工作树":
+                self.w.after(500, self.refresh_trees)
+            return
+        self.tree_started = True
+        self.tree_phase = "正在发现工作树"
+        self.statuses.clear()
+        extra = set(self.trees) if manual else set()
+
+        def apply(batch):
+            result, count = batch
+            self.tree_inventory.update(result)
+            self.tree_phase = f"只读刷新 {len(result)}/{count}"
+            if self.page == "工作树":
+                self.message.set(self.tree_phase)
+                if not self.filter_entry.get():
+                    self.show("工作树")
+
+        def work():
+            def progress(partial, count):
+                self.jobs.put(("tree_batch", apply, (partial, count)))
+
+            try:
+                result = lifecycle.scan(extra, progress)
+                stamp = int(time.time())
+                save(
+                    lifecycle.CACHE,
+                    {"time": stamp, "rows": {str(p): v for p, v in result.items() if p.is_relative_to(W)}},
+                )
+                return result, stamp, ""
+            except (OSError, ValueError, RuntimeError) as error:
+                return None, 0, f"刷新失败 · {error}"
+
+        def finished(outcome):
+            result, stamp, error = outcome
+            if result is not None:
+                self.tree_inventory, self.tree_stamp = result, stamp
+            self.tree_phase = error or "工作树扫描完成"
+            self.message.set(self.tree_phase)
+            if self.page == "工作树":
+                self.show("工作树")
+
+        self.message.set(self.tree_phase)
+        self.worker(work, finished)
+
     def git_page(self):
-        data = getattr(self, "tree_inventory", {})
+        if not hasattr(self, "tree_stamp"):
+            self.tree_inventory, self.tree_stamp = lifecycle.restore(load(lifecycle.CACHE, {}))
+            self.tree_phase = "已载入上次结果" if self.tree_stamp else "准备只读扫描"
+        if not self.testing and not getattr(self, "tree_started", False):
+            self.w.after_idle(self.refresh_trees)
+        data = self.tree_inventory
+        stamp_text = (
+            time.strftime("%m-%d %H:%M:%S", time.localtime(self.tree_stamp)) if self.tree_stamp else ""
+        )
+        label = self.tree_phase + (f" · 快照 {stamp_text}" if stamp_text else "")
+        self.message.set(label)
         total = sum(v[1] for v in data.values())
         deps = sum(v[2] for v in data.values())
         expired = sum(v[0] == "已过期" for v in data.values())
         self.info(
-            f"已扫描 {len(data)} 个 · {size(total)} · 依赖及缓存 {size(deps)} · 满七天 {expired} 个。"
-            "过期仅供预览。原自动回收仍需登记并闲置 30 天。"
+            f"{label} · {len(data)} 个 · {size(total)} · 依赖及缓存 {size(deps)} · 满七天 {expired} 个。"
+            "过期仅预览，按依赖缓存大小排序。自动回收仍需登记且闲置 30 天。"
         )
         armed = o.pref("armed", {})
         paths = set(self.trees) | {Path(v["path"]) for v in armed.values()}
@@ -214,7 +270,7 @@ class Maintenance:
                     pass
         paths.update(data)
         rows = []
-        for p in sorted(paths):
+        for p in sorted(paths, key=lambda path: lifecycle.order(data, path)):
             age, total, deps, reason, detail = data.get(p, ("未扫描", 0, 0, "待核验", ""))
             status = self.statuses.get(str(p), "")
             if reason.startswith("保护") or not status:
@@ -235,18 +291,15 @@ class Maintenance:
                 )
             )
 
-        def scanned(result):
-            self.tree_inventory = result
-            self.statuses.clear()
-            self.show("工作树")
-
         def start_scan():
-            if messagebox.askokcancel(
-                "只读扫描", "对 Codex 工作树和已列路径运行本地 Git 检查。请确认信任这些仓库。"
+            if not self.trees or messagebox.askokcancel(
+                "只读扫描", "将同时检查手动添加的项目，请确认这些仓库可信。"
             ):
-                self.task("只读扫描", lambda: lifecycle.scan(paths), scanned)
+                self.refresh_trees(manual=True)
 
-        self.buttons([("只读扫描", start_scan), ("放弃并移除", lambda: self.git_action("放弃并移除"))])
+        self.buttons(
+            [("刷新工作树（只读）", start_scan), ("放弃并移除", lambda: self.git_action("放弃并移除"))]
+        )
         self.buttons(
             [
                 (k, lambda k=k: self.git_action(k))

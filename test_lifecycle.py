@@ -101,3 +101,21 @@ class Lifecycle(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         lc.delivery(Path("."), head)
+
+    def test_inventory_restore_and_order(self):
+        expired = ["已过期", 50, 20, "保护", "样本"]
+        paths = [lc.W / str(i) / "repo" for i in range(3)]
+        data, stamp = lc.restore(
+            {
+                "time": 1,
+                "rows": {
+                    str(paths[0]): ["活跃", 100, 100, "", ""],
+                    str(paths[1]): expired,
+                    str(paths[2]): ["已过期", 50, 30, "", ""],
+                    str(lc.W.parent / "other"): expired,
+                },
+            }
+        )
+        self.assertEqual(stamp, 1)
+        self.assertEqual(sorted(data, key=lambda p: lc.order(data, p)), paths[::-1])
+        self.assertEqual(lc.restore({"time": 1, "rows": None}), ({}, 0))

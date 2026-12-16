@@ -46,7 +46,7 @@ def measure(path):
     return total, deps, last, links
 
 
-def scan(extra=()):
+def scan(extra=(), progress=None):
     refs, mode, errors = sessions()
     paths = set(extra)
     for folder in W.iterdir() if W.exists() else ():
@@ -81,7 +81,40 @@ def scan(extra=()):
             return p, ("未知", 0, 0, "保护 · 扫描失败", str(exc))
 
     with ThreadPoolExecutor(4) as pool:
-        return dict(pool.map(inspect, sorted(paths)))
+        result = {}
+        for path, item in pool.map(inspect, sorted(paths)):
+            result[path] = item
+            if progress and (len(result) % 20 == 0 or len(result) == len(paths)):
+                progress(result.copy(), len(paths))
+        return result
+
+
+CACHE = "worktree-inventory-v1.json"
+
+
+def restore(snapshot):
+    try:
+        stamp = snapshot["time"]
+        if not isinstance(stamp, int) or not 0 < stamp <= time.time():
+            return {}, 0
+        data = {}
+        for name, item in snapshot["rows"].items():
+            path = Path(name)
+            if not path.is_relative_to(W) or ".." in path.parts:
+                continue
+            age, total, deps, reason, detail = item
+            if not all(isinstance(s, str) for s in (age, reason, detail)):
+                continue
+            if isinstance(total, int) and isinstance(deps, int) and 0 <= deps <= total:
+                data[path] = tuple(item)
+        return data, stamp
+    except (AttributeError, TypeError, KeyError, ValueError):
+        return {}, 0
+
+
+def order(data, p):
+    age, total, deps, *_ = data.get(p, ("", 0, 0))
+    return age != "已过期", -deps, -total, str(p)
 
 
 def delivery(p, head):
