@@ -4,6 +4,8 @@ import json
 import os
 import re
 import subprocess
+import shutil
+import uuid
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -67,9 +69,11 @@ def scan(extra=(), progress=None):
             ignored, unknown = codes.count(b"!!"), codes.count(b"??")
             reason = "待核验交付" if status == "已过期" else "保留 · " + status
             if branch == "Detached HEAD":
-                reason = "保护 · 无本地分支"
-            if codes or links:
-                reason = "保护 · 有本地文件或链接"
+                reason = "游离提交 · 需核验合并"
+            if len(codes) > ignored:
+                reason = "保护 · 未提交或未跟踪"
+            elif ignored or links:
+                reason = "待核验 · 忽略项或链接"
             detail = (
                 f"{branch} · {head}\n会话 {len(t)} · {mode} · 索引错误 {errors}\n"
                 f"最近活动 {time.strftime('%Y-%m-%d %H:%M', time.localtime(last))}\n"
@@ -147,22 +151,141 @@ def delivery(p, head):
     raise ValueError("未证实合并，可能缺少远端对象或 PR 证据")
 
 
+def dependency_plan(p, ignored):
+    if "node_modules" not in ignored:
+        return "无", False
+    root = p / "node_modules"
+    if not root.is_dir():
+        return "同名文件，保留", False
+    for name in ("package.json", "package-lock.json"):
+        if not safe(p / name) or not pj.git(p, "ls-files", "--", name):
+            return f"缺少受控 {name}，保留", False
+    try:
+        lock = json.loads((p / "package-lock.json").read_text(encoding="utf8"))
+        if not isinstance(lock, dict) or not lock.get("packages"):
+            return "锁文件不完整，保留", False
+    except (OSError, ValueError):
+        return "锁文件不可读，保留", False
+    installed = root / ".package-lock.json"
+    if not safe(installed):
+        return "未找到 npm 安装清单，保留", False
+    try:
+        index = json.loads(installed.read_text(encoding="utf8"))["packages"]
+        if not index or not isinstance(index, dict):
+            return "安装清单为空，保留", False
+        for item in root.iterdir():
+            if item.name not in {".bin", ".package-lock.json"} and not any(
+                k == "node_modules/" + item.name or k.startswith("node_modules/" + item.name + "/")
+                for k in index
+            ):
+                return f"发现清单外项目 {item.name}，保留", False
+    except (OSError, ValueError, KeyError, TypeError):
+        return "无法核对 npm 安装清单，保留", False
+    stack = [root]
+    links = 0
+    size = 0
+    while stack:
+        with os.scandir(stack.pop()) as entries:
+            for e in entries:
+                name = e.name.lower()
+                if (
+                    name.startswith(".env")
+                    or name in {".git", ".npmrc", ".ssh"}
+                    or name.endswith((".key", ".db", ".sqlite", ".pem", ".pfx"))
+                ):
+                    return f"发现需保护的 {name}，保留整个依赖目录", False
+                if e.is_junction() or e.is_symlink():
+                    if not Path(e.path).resolve(strict=True).is_relative_to(p):
+                        return "依赖包含外部链接，保留", False
+                    links += 1
+                elif e.stat().st_file_attributes & 0x400:
+                    return "特殊文件，保留", False
+                elif e.is_dir():
+                    stack.append(e.path)
+                else:
+                    size += e.stat().st_size
+    return (
+        f"node_modules {size / 2**30:.2f} GiB · npm ci 可重建候选，移除含 {links} 个链接的目录（不跟随链接）",
+        True,
+    )
+
+
 def preview(p, abandon):
-    state = pj.local_tree(p)
-    pj.latest(p)  # Reject links and special files before removal.
-    evidence = "主动放弃 · 未要求合并" if abandon else delivery(p, state["head"])
-    if pj.busy(p):
-        raise ValueError("工作树正在使用")
+    state = pj.local_tree(p, manual=not abandon)
+    if abandon:
+        pj.latest(p)
+        evidence = "主动放弃 · 未要求合并"
+    else:
+        try:
+            evidence = delivery(p, state["head"])
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise ValueError(
+                f"不能回收 · 无法证实 {state['head'][:10]} 已合并。请检查 origin 和 PR 权限。{exc}"
+            ) from exc
+        note, rebuild = dependency_plan(p, state["ignored"])
+        state.update(rebuild=rebuild, note=note)
+    held = pj.busy(p)
+    if held:
+        raise ValueError(f"工作树正在使用 · {held}，请先关闭占用程序")
     return state, evidence
+
+
+def description(state):
+    if "ignored" not in state:
+        return "移除工作树，保留本地分支及提交。"
+    keep = [x for x in state["ignored"] if x != "node_modules" or not state["rebuild"]]
+    names = "、".join(keep[:12])[:350] or "无"
+    retention = "游离提交将创建本地恢复分支" if state["detached"] else "保留本地分支"
+    return (
+        f"依赖 · {state['note']}\n保留 {len(keep)} 项 · {names}\n"
+        f"保留项移至工作树同级 Vault-kept-… 目录，路径记入操作日志。\n{retention}，原会话路径失效。"
+    )
 
 
 def remove(approved, abandon):
     state, evidence = approved
     p = Path(state["path"])
     action = "手动放弃" if abandon else "移除已交付工作树"
-    if preview(p, abandon) != approved or pj.local_tree(p) != state:
+    if preview(p, abandon) != approved:
         raise ValueError("工作树或交付状态变化，请重新确认")
+    token = uuid.uuid4().hex[:12]
+    backup = p.with_name("Vault-kept-" + token)
+    moved = []
     pj.o.audit("准备" + action, p, state["head"] + " " + evidence)
-    pj.git(state["main"], "worktree", "remove", "--", str(p))
+    if state.get("detached"):
+        branch = "vault/recovered-" + token
+        pj.git(p, "branch", branch, state["head"])
+        pj.o.audit("保留游离提交", p, branch)
+    try:
+        if state.get("ignored"):
+            backup.mkdir()
+            pj.o.audit("保留忽略项", p, str(backup))
+            for name in state["ignored"]:
+                src, dst = p / name, backup / name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if not safe(src) or not safe(dst.parent):
+                    raise ValueError(f"路径变化 · {name}")
+                src.rename(dst)
+                moved.append((src, dst))
+        current = pj.local_tree(p, manual=not abandon)
+        if (
+            current.get("ignored")
+            or any(current[k] != state[k] for k in current if k != "ignored")
+            or pj.busy(p)
+        ):
+            raise ValueError("确认后目录、占用或提交发生变化，已中止")
+        pj.git(state["main"], "worktree", "remove", "--", str(p))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        for src, dst in reversed(moved):
+            if safe(src.parent) and not os.path.lexists(src):
+                dst.rename(src)
+        raise ValueError(f"移除中止 · {exc}。如有未恢复文件请查看 {backup}") from exc
     pj.o.audit("完成" + action, p, state["head"])
     pj.forget(p)
+    if state.get("rebuild"):
+        deps = backup / "node_modules"
+        if safe(deps):
+            try:
+                shutil.rmtree(deps)
+            except OSError as exc:
+                raise ValueError(f"工作树已移除，残余依赖保留在 {deps}") from exc

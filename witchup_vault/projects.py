@@ -107,7 +107,7 @@ def busy(p, snapshot=None):
     )
 
 
-def local_tree(p):
+def local_tree(p, *, manual=False):
     p = Path(p)
     if not safe(p) or not (p / ".git").is_file() or not safe(p / ".git") or o.protected(p, recursive=True):
         raise ValueError("仅允许未保护的独立链接工作树")
@@ -120,15 +120,33 @@ def local_tree(p):
         raise ValueError("主仓库、锁定或失效的工作树")
     if (p / ".gitmodules").exists():
         raise ValueError("包含子模块，保留")
-    branch = git(p, "symbolic-ref", "--quiet", "--short", "HEAD")
+    branch = git(p, "branch", "--show-current")
+    if not branch and not manual:
+        raise ValueError("游离提交没有本地分支。请用「立即回收」核验合并，不能放弃或自动回收。")
     head = git(p, "rev-parse", "HEAD")
-    if git(p, "status", "--porcelain=v1", "--ignored", "--untracked-files=all", raw=True):
-        raise ValueError("包含修改、未跟踪或忽略文件")
+    rows = git(p, "status", "--porcelain=v1", "-z", "--ignored=matching", "-unormal", raw=True)
+    ignored = []
+    for line in rows.split(b"\0"):
+        if not line:
+            continue
+        name = line[3:].decode("utf8").rstrip("/")
+        if not line.startswith(b"!! ") or not manual:
+            why = {b"??": "未跟踪文件", b"!!": "忽略文件"}.get(line[:2], "未提交修改")
+            raise ValueError(f"{why} · {name}，请先保存或移出工作树")
+        part = Path(name)
+        if part.anchor or not part.parts or ".." in part.parts or not safe(p / part):
+            raise ValueError(f"忽略项路径不安全或指向链接 · {name}")
+        ignored.append(name)
     if any(row[:1] != b"H" for row in git(p, "ls-files", "-v", "-z", raw=True).split(b"\0") if row):
         raise ValueError("存在跳过检查或假定未改的文件")
-    if not branch or git(p, "rev-parse", "refs/heads/" + branch) != head:
+    if branch and git(p, "rev-parse", "refs/heads/" + branch) != head:
         raise ValueError("必须由本地分支保留提交")
-    return dict(path=str(p), branch=branch, head=head, main=records[0].split("\0")[0][9:])
+    state = dict(
+        path=str(p), branch=branch or "Detached HEAD", head=head, main=records[0].split("\0")[0][9:]
+    )
+    if manual:
+        state.update(ignored=sorted(ignored), detached=not branch)
+    return state
 
 
 def inspect_tree(p, remote=True):
