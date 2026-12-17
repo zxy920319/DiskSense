@@ -9,14 +9,14 @@ from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .assistant_settings import HOME
-from .observer_ui import open_metrics, display_time
+from .observer_ui import display_time
 
 DEFAULT = "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M"
-ACTIONS = ("home.cpu", "vault.summary")
+ACTIONS = ("home.sensor", "vault.project")
 ERRORS = {
     "offline": "本机模型没有响应。请确认 llama 服务已在 8080 端口启动。",
     "missing": "所选模型未加载。请刷新模型列表或启动该模型。",
-    "denied": "无法核验当前对象或读取授权。请检查设备连接和项目权限。",
+    "denied": "无法读取所选对象。请刷新列表，检查项目是否已登记、Hub 授权或设备采样。",
     "expired": "本次分析已过期，请重新分析。",
     "stale": "最近的设备采样不足或已过期，请查看原始统计。",
     "format": "模型没有返回完整分析，请重新分析。",
@@ -35,13 +35,12 @@ def launch(*args):
 
 def evidence(d):
     if d["source"] == "Home":
-        return (f"RP4 CPU · 最近 24 小时内 {d['count']:,} 条有效采样\n"
-                f"最新 {d['latest']}%（{display_time(d['updated'])}） · 中位数 {d['median']}%\n"
-                f"峰值 {d['peak']}%（{display_time(d['when'])}）")
-    return (f"{d['repository']} · {d['worktrees']} 个工作树\n"
-            f"{d['files']:,} 个文件 · {d['bytes']:,} 字节 · 排除点文件及链接\n"
-            + "   ".join(f"{k} {v}" for k,v in d["tools"].items())
-            + (" · 统计不完整" if d["partial"] else ""))
+        return (f"{d['metric']} · {d['unit']} · 最近 24 小时内 {d['count']:,} 条有效采样\n"
+                f"最新 {d['latest']}（{display_time(d['updated'])}） · 中位数 {d['median']}\n"
+                f"最小值 {d['minimum']} · 最大值 {d['peak']}（{display_time(d['when'])}）")
+    sync = "无可核验的上游" if d["ahead"] is None else f"领先 {d['ahead']}，落后 {d['behind']}（本地引用）"
+    return (f"{d['repository']} · 最近提交 {display_time(d['committed'])}\n"
+            f"冲突 {d['conflicts']} · 已暂存 {d['staged']} · {sync}")
 
 
 def open_observer(parent):
@@ -54,12 +53,18 @@ def open_observer(parent):
     top = ttk.Frame(body)
     top.pack(fill="x")
     ttk.Label(top, text="Assistant", font=("Segoe UI", 17, "bold")).pack(side="left")
-    ttk.Button(top, text="查看原始统计", command=lambda: open_metrics(win)).pack(side="right")
     ttk.Label(top, text="本机推理  ·  只读").pack(side="right", padx=12)
     tabs = ttk.Notebook(body)
     tabs.pack(fill="x", pady=(14, 8))
-    for name in ("  Home  /  RP4 CPU  ", "  Vault  /  绑定项目  "):
+    for name in ("  Home  /  家庭设备  ", "  Vault  /  本机项目  "):
         tabs.add(ttk.Frame(tabs), text=name)
+    scope = ttk.Frame(body)
+    scope.pack(fill="x", pady=(3, 10))
+    picker = ttk.Combobox(scope, state="readonly", width=28, font=("Microsoft YaHei UI", 11))
+    picker.pack(side="left", fill="x", expand=True)
+    metric = ttk.Combobox(scope, state="readonly", width=25)
+    reload_list = ttk.Button(scope, text="刷新列表", command=lambda:load())
+    reload_list.pack(side="right", padx=(8, 0))
     bar = ttk.Frame(body)
     bar.pack(fill="x")
     ttk.Label(bar, text="本机模型").pack(side="left")
@@ -106,9 +111,101 @@ def open_observer(parent):
             proc.kill()
         proc = None
 
+    catalog = []
+    groups = []
+    metrics = []
+    def target():
+        i = tabs.index("current")
+        pos = picker.current()
+        if pos < 0 or pos >= len(groups):
+            return None
+        if i:
+            return groups[pos]
+        k = metric.current()
+        if k < 0 or k >= len(metrics) or metrics[k]["availability"] == "无记录":
+            return None
+        return metrics[k]
+
+    def pick(event=None):
+        metrics.clear()
+        if not tabs.index("current") and picker.current() >= 0:
+            group = groups[picker.current()]["group"]
+            metrics.extend(sorted((r for r in catalog if r["group"] == group),
+                                  key=lambda r: (r["availability"] != "近期", r["metric"])))
+            names = []
+            for row in metrics:
+                title = row["metric"]+" · "+row["availability"]
+                if sum(t["metric"] == row["metric"] for t in metrics)>1:
+                    title += " · "+row["entity"].split(".",1)[-1]
+                names.append(title)
+            metric.configure(values=names, state="readonly")
+            metric.set("选择指标")
+            if len(names)==1:
+                metric.current(0)
+        reset()
+
+    def load(event=None):
+        catalog.clear()
+        groups.clear()
+        metrics.clear()
+        i = tabs.index("current")
+        picker.set("正在读取项目…" if i else "正在读取设备…")
+        picker.configure(values=(), state="disabled")
+        metric.set("选择指标")
+        metric.configure(values=(), state="disabled")
+        if i:
+            metric.pack_forget()
+        else:
+            metric.pack(side="left", padx=(6, 0), before=reload_list)
+        reset()
+        refresh.configure(state="disabled")
+        model.configure(state="disabled")
+        token = generation
+        results = Queue()
+
+        def read_list():
+            try:
+                child = launch("observe", ("home.list", "vault.list")[i])
+                out, _ = child.communicate(timeout=95)
+                results.put(json.loads(out)["items"])
+            except Exception:
+                results.put([])
+
+        def finish():
+            if token != generation:
+                return
+            try:
+                rows = results.get_nowait()
+            except Empty:
+                win.after(100, finish)
+                return
+            refresh.configure(state="normal")
+            model.configure(state="readonly")
+            catalog.extend(rows)
+            by_id = {}
+            for row in rows:
+                by_id.setdefault(row["id"] if i else row["group"], row)
+            groups.extend(sorted(by_id.values(), key=lambda r:r["label"].lower()))
+            titles = []
+            for item in groups:
+                label = item["label"]
+                if sum(r["label"]==label for r in groups)>1:
+                    label += " · "+(item["id"] if i else item["group"])[:6]
+                if not i and not any(r["group"]==item["group"] and r["availability"]!="无记录" for r in rows):
+                    label += "（无近期记录）"
+                titles.append(label)
+            picker.configure(values=titles, state="readonly")
+            picker.set(("选择本机项目" if i else "选择家庭设备")+f"  ·  {len(titles)}")
+            status.configure(text=("来自 Vault 本机项目索引 · 仅独立 Git 主仓，分析时核验 Hub 授权" if i else
+                                   "来自 Home · 近期为 15 分钟内，历史为 24 小时内") if rows else "未能读取列表，请检查连接和授权后刷新。")
+        Thread(target=read_list, daemon=True).start()
+        win.after(100, finish)
+
     def busy(active):
         for btn in (analyze, refresh):
             btn.configure(state="disabled" if active else "normal")
+        if not target():
+            analyze.configure(state="disabled")
         model.configure(state="disabled" if active else "readonly")
         cancel.configure(state="normal" if active else "disabled")
         for control in (entry, send, suggestion):
@@ -126,12 +223,17 @@ def open_observer(parent):
         i = tabs.index("current")
         model.set(selected.get(ACTIONS[i], DEFAULT))
         clear()
-        add(("这台设备现在需要处理吗？", "这个项目有哪些开发环境风险？")[i], "lead")
-        add(("根据 RP4 最近的 CPU 采样，判断是否需要排查，并说明先查什么。",
-             "根据工作树、工具可用性和目录统计，识别可能的阻碍。不读取源码。")[i])
-        add("点击「帮我分析」后，仅将当前对象的摘要和你的追问交给所选本机模型。")
-        suggestion.configure(text=("峰值可能是什么原因？", "还缺什么证据？")[i])
-        status.configure(text="127.0.0.1:8080  ·  不自动切换模型  ·  切换对象清空对话")
+        if target():
+            add(picker.get() + ("" if i else "  /  "+target()["metric"]), "lead")
+            add("分析冲突、暂存和提交同步风险。不扫描整个目录，不读取源码。" if i else
+                "从选定指标的历史采样判断是否值得排查，并说明先查什么。")
+        else:
+            add("先选一个本机项目" if i else "先选一台设备和要看的指标", "lead")
+            add("仅分析你选中的仓库。未登记或未授权的项目无法读取。" if i else
+                "没有记录的指标不能分析。选择设备不会调用 AI。")
+        add("点击「帮我分析」后，仅将当前对象的摘要和追问交给所选本机模型。")
+        suggestion.configure(text=("什么情况下需要处理？", "还缺什么证据？")[i])
+        status.configure(text="本机推理 · 切换对象清空对话" if i or metric.current() < 0 else ("该指标过去 24 小时没有有效记录，请换一个指标。" if not target() else "只分析历史记录，不代表当前状态。" if target()["availability"]=="历史" else "最近 15 分钟内有记录 · 切换对象清空对话"))
         busy(False)
 
     def choose(event):
@@ -152,6 +254,8 @@ def open_observer(parent):
 
     def start(kind, question=""):
         nonlocal proc, generation, data
+        if kind != "models" and not target():
+            return
         if kind != "ask":
             reset()
         elif not question.strip() or not proc:
@@ -163,7 +267,7 @@ def open_observer(parent):
         token = generation
         if proc is None:
             try:
-                proc = launch("analysis-models") if kind == "models" else launch("analyze", ACTIONS[i], model.get())
+                proc = launch("analysis-models") if kind == "models" else launch("analyze", ACTIONS[i], model.get(), target()["id"])
             except Exception:
                 status.configure(text="Assistant 启动失败，请检查本机安装。")
                 return
@@ -230,15 +334,16 @@ def open_observer(parent):
     analyze.pack(side="left", padx=(6, 0))
     cancel = ttk.Button(quick, text="停止", command=reset)
     cancel.pack(side="right")
-    show = ttk.Button(quick, text="查看采样依据", command=details)
+    show = ttk.Button(quick, text="查看本次依据", command=details)
     show.pack(side="left")
     suggestion = ttk.Button(quick, command=lambda:start("ask", suggestion["text"]))
     suggestion.pack(side="left", padx=6)
     send = ttk.Button(footer, text="追问", command=lambda:start("ask", entry.get()))
     send.pack(side="right", padx=(8, 0))
     entry.bind("<Return>", lambda e:send.invoke())
-    tabs.bind("<<NotebookTabChanged>>", reset)
+    tabs.bind("<<NotebookTabChanged>>", load)
+    picker.bind("<<ComboboxSelected>>", pick)
+    metric.bind("<<ComboboxSelected>>", reset)
     model.bind("<<ComboboxSelected>>", choose)
     win.bind("<Destroy>", lambda event: close_session() if event.widget == win else None)
-    reset()
     return win
