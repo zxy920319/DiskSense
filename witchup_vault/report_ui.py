@@ -18,6 +18,10 @@ class ReportViews:
             c.destroy()
         self.page = page
         self.title.configure(text="本机统计分析" if page == "本地 AI" else page)
+        if page == "后台运行":
+            from .runtime_ui import draw
+
+            return draw(self)
         if page == "AI 环境":
             self.draw_agents()
             if not self.testing and not self.busy:

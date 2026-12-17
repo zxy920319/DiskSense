@@ -45,6 +45,7 @@ class Desktop(Actions, ReportViews):
             "增长与趋势",
             "重复文件",
             "应用与缓存",
+            "后台运行",
             "安装清单",
             "Codex 会话",
             "模型与精度",
