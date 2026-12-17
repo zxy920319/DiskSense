@@ -13,7 +13,7 @@ def main():
         from witchup_vault.assistant_settings import open_settings
         root = tk.Tk()
         root.withdraw()
-        from witchup_vault.observer_ui import open_observer
+        from witchup_vault.analysis_ui import open_observer
         window = open_observer(root) if sys.argv[1] == '--assistant-observer' else open_settings(root)
         window.protocol("WM_DELETE_WINDOW", root.destroy)
         root.mainloop()

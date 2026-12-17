@@ -52,9 +52,9 @@ def summary(index, result):
         f'过去 24 小时内最近 {d["count"]:,} 条有效记录。' + result["report"].splitlines()[-1])
 
 
-def open_observer(parent):
+def open_metrics(parent):
     win = tk.Toplevel(parent)
-    win.title("Assistant 分析 · Witchup Vault")
+    win.title("原始统计 · Witchup Vault")
     win.resizable(True, False)
     body = ttk.Frame(win, padding=22)
     body.pack(fill="both", expand=True)
