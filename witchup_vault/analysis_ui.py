@@ -12,7 +12,7 @@ from .assistant_settings import HOME
 from .observer_ui import display_time
 
 DEFAULT = "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M"
-ACTIONS = ("home.sensor", "vault.project")
+ACTIONS = ("home.device", "vault.project")
 ERRORS = {
     "unregistered": "此仓库与 Hub 的授权项目不匹配。请核对仓库登记或本机只读映射。",
     "binding_changed": "本机映射与当前目录、设备或 Git 远端不一致。请重新核对映射。",
@@ -41,9 +41,12 @@ def launch(*args):
 
 def evidence(d):
     if d["source"] == "Home":
-        return (f"{d['metric']} · {d['unit']} · 最近 24 小时内 {d['count']:,} 条有效采样\n"
-                f"最新 {d['latest']}（{display_time(d['updated'])}） · 中位数 {d['median']}\n"
-                f"最小值 {d['minimum']} · 最大值 {d['peak']}（{display_time(d['when'])}）")
+        lines = ["最近 24 小时 · 各指标最多 3,000 条 · 本地时间"]
+        for row in d["readings"]:
+            v = row["sample"]
+            lines.append(row["metric"] + (" · 暂无有效记录" if not v else
+                f" · {v['latest']} {v['unit']} · {display_time(v['updated'])} · 范围 {v['minimum']}–{v['maximum']}"))
+        return "\n".join(lines)
     sync = "无可核验的上游" if d["ahead"] is None else f"领先 {d['ahead']}，落后 {d['behind']}（本地引用）"
     return (f"{d['repository']} · 最近提交 {display_time(d['committed'])}\n"
             f"冲突 {d['conflicts']} · 已暂存 {d['staged']} · {sync}")
@@ -68,7 +71,6 @@ def open_observer(parent):
     scope.pack(fill="x", pady=(3, 10))
     picker = ttk.Combobox(scope, state="readonly", width=28, font=("Microsoft YaHei UI", 11))
     picker.pack(side="left", fill="x", expand=True)
-    metric = ttk.Combobox(scope, state="readonly", width=25)
     reload_list = ttk.Button(scope, text="刷新列表", command=lambda:load())
     reload_list.pack(side="right", padx=(8, 0))
     bar = ttk.Frame(body)
@@ -100,6 +102,9 @@ def open_observer(parent):
     except (ValueError, OSError):
         selected = {}
 
+    if "home.sensor" in selected:
+        selected.setdefault("home.device", selected["home.sensor"])
+
     def add(value, tag=""):
         text.configure(state="normal")
         text.insert("end", value+"\n", tag)
@@ -119,50 +124,20 @@ def open_observer(parent):
 
     catalog = []
     groups = []
-    metrics = []
     def target():
-        i = tabs.index("current")
         pos = picker.current()
         if pos < 0 or pos >= len(groups):
             return None
-        if i:
-            return groups[pos]
-        k = metric.current()
-        if k < 0 or k >= len(metrics) or metrics[k]["availability"] == "无记录":
-            return None
-        return metrics[k]
-
-    def pick(event=None):
-        metrics.clear()
-        if not tabs.index("current") and picker.current() >= 0:
-            group = groups[picker.current()]["group"]
-            metrics.extend(sorted((r for r in catalog if r["group"] == group),
-                                  key=lambda r: (r["availability"] != "近期", r["metric"])))
-            names = []
-            for row in metrics:
-                title = row["metric"]+" · "+row["availability"]
-                if sum(t["metric"] == row["metric"] for t in metrics)>1:
-                    title += " · "+row["entity"].split(".",1)[-1]
-                names.append(title)
-            metric.configure(values=names, state="readonly")
-            metric.set("选择指标")
-            if len(names)==1:
-                metric.current(0)
-        reset()
+        row = groups[pos]
+        return row if tabs.index("current") else dict(row, id=row["group"])
 
     def load(event=None):
         catalog.clear()
         groups.clear()
-        metrics.clear()
+
         i = tabs.index("current")
         picker.set("正在读取项目…" if i else "正在读取设备…")
         picker.configure(values=(), state="disabled")
-        metric.set("选择指标")
-        metric.configure(values=(), state="disabled")
-        if i:
-            metric.pack_forget()
-        else:
-            metric.pack(side="left", padx=(6, 0), before=reload_list)
         reset()
         refresh.configure(state="disabled")
         model.configure(state="disabled")
@@ -230,16 +205,21 @@ def open_observer(parent):
         model.set(selected.get(ACTIONS[i], DEFAULT))
         clear()
         if target():
-            add(picker.get() + ("" if i else "  /  "+target()["metric"]), "lead")
+            add(picker.get(), "lead")
             add("分析冲突、暂存和提交同步风险。不扫描整个目录，不读取源码。" if i else
-                "从选定指标的历史采样判断是否值得排查，并说明先查什么。")
+                "综合这台设备的可用指标，判断是否需要排查，并说明先查什么。")
         else:
-            add("先选一个本机项目" if i else "先选一台设备和要看的指标", "lead")
+            add("先选一个本机项目" if i else "先选一台设备", "lead")
             add("仅分析你选中的仓库。未登记或未授权的项目无法读取。" if i else
-                "没有记录的指标不能分析。选择设备不会调用 AI。")
+                "选择设备后会列出分析范围。没有记录的指标会单独标注。")
         add("点击「帮我分析」后，仅将当前对象的摘要和追问交给所选本机模型。")
         suggestion.configure(text=("什么情况下需要处理？", "还缺什么证据？")[i])
-        status.configure(text="本机推理 · 切换对象清空对话" if i or metric.current() < 0 else ("该指标过去 24 小时没有有效记录，请换一个指标。" if not target() else "只分析历史记录，不代表当前状态。" if target()["availability"]=="历史" else "最近 15 分钟内有记录 · 切换对象清空对话"))
+        if not i and target():
+            rows = [r for r in catalog if r["group"] == target()["id"]]
+            add("分析范围 · " + "、".join(dict.fromkeys(r["metric"] for r in rows)), "label")
+            status.configure(text=f"共 {len(rows)} 项数值指标 · 只读分析 · 切换设备清空对话")
+        else:
+            status.configure(text="本机推理 · 切换对象清空对话")
         busy(False)
 
     def choose(event):
@@ -317,6 +297,7 @@ def open_observer(parent):
                 history[:] = history[-2:]
                 history.append((question, result["answer"]))
                 clear()
+                add(picker.get(), "label")
                 for pos, (q, answer) in enumerate(reversed(history)):
                     if pos:
                         add("之前的分析", "label")
@@ -352,8 +333,7 @@ def open_observer(parent):
     send.pack(side="right", padx=(8, 0))
     entry.bind("<Return>", lambda e:send.invoke())
     tabs.bind("<<NotebookTabChanged>>", load)
-    picker.bind("<<ComboboxSelected>>", pick)
-    metric.bind("<<ComboboxSelected>>", reset)
+    picker.bind("<<ComboboxSelected>>", reset)
     model.bind("<<ComboboxSelected>>", choose)
     win.bind("<Destroy>", lambda event: close_session() if event.widget == win else None)
     return win
