@@ -43,6 +43,8 @@ def open_settings(parent):
     panel.columnconfigure(1, weight=1)
     ttk.Label(panel, text="本机 Assistant", font=("Microsoft YaHei UI", 14, "bold")).grid(
         row=0, columnspan=3, sticky="w", pady=(0, 12))
+    from .observer_ui import open_observer
+    ttk.Button(panel, text='只读分析', command=lambda: open_observer(win)).grid(row=0, column=2, sticky='e', pady=(0, 12))
     provider = ttk.Combobox(panel, values=list(OPTIONS), state="readonly", width=42)
     provider.current(0)
     base = ttk.Entry(panel, width=42)
