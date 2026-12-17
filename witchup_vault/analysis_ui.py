@@ -14,6 +14,12 @@ from .observer_ui import display_time
 DEFAULT = "ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M"
 ACTIONS = ("home.sensor", "vault.project")
 ERRORS = {
+    "unregistered": "此仓库与 Hub 的授权项目不匹配。请核对仓库登记或本机只读映射。",
+    "binding_changed": "本机映射与当前目录、设备或 Git 远端不一致。请重新核对映射。",
+    "git_failed": "无法读取仓库的提交或暂存状态。请确认主仓有提交且 Git 可用。",
+    "no_samples": "该指标最近 24 小时没有有效数字采样，请换一个指标。",
+    "selection_changed": "该对象已不在当前列表，请刷新列表后重新选择。",
+    "observer_unavailable": "本机读取进程未能返回结果。请确认 Assistant 已安装且可用。",
     "offline": "本机模型没有响应。请确认 llama 服务已在 8080 端口启动。",
     "missing": "所选模型未加载。请刷新模型列表或启动该模型。",
     "denied": "无法读取所选对象。请刷新列表，检查项目是否已登记、Hub 授权或设备采样。",
@@ -296,7 +302,11 @@ def open_observer(parent):
                 return
             if "error" in result:
                 reset()
-                status.configure(text=ERRORS.get(result["error"], ERRORS["offline"]))
+                reason = ERRORS.get(result["error"], "本机分析失败，未生成报告。")
+                status.configure(text="分析未完成")
+                clear()
+                add(picker.get(), "lead")
+                add(reason)
                 return
             if kind == "models":
                 close_session()
